@@ -270,6 +270,8 @@ class AbaDescoberta:
     motivo: str
     n_variaveis: int = 0
     ano_matriz: str | None = None   # último ano da matriz "Coleta por ano"
+    # nome → célula do último ano da matriz ("s", "n" ou None), para conferir com os dados
+    variaveis: dict[str, str | None] = field(default_factory=dict)
 
 
 def _rotulo_de_aba(aba: str, titulo: str) -> str:
@@ -307,21 +309,26 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
             descobertas.append(AbaDescoberta(aba, None, False, None, None,
                                              "sem linha de cabeçalho de dicionário"))
             continue
+        anos = linhas[cab.linha + 1][cab.colunas["anos"]:] if cab.linha + 1 < len(linhas) else ()
+        ano_matriz, i_ultimo_ano = None, None
+        for k, valor in enumerate(anos):
+            if not (ano := _ano(valor)):
+                break
+            ano_matriz, i_ultimo_ano = ano, cab.colunas["anos"] + k
+
         i_ordem, i_nome = cab.colunas["ordem"], cab.colunas["nome"]
-        n = sum(1 for linha in linhas[cab.linha + 2:]
-                if linha and len(linha) > max(i_ordem, i_nome)
-                and isinstance(linha[i_ordem], (int, float)) and str(linha[i_nome] or "").strip())
+        variaveis: dict[str, str | None] = {}
+        for linha in linhas[cab.linha + 2:]:
+            if not linha or len(linha) <= max(i_ordem, i_nome) or not isinstance(linha[i_ordem], (int, float)):
+                continue
+            if nome := str(linha[i_nome] or "").strip():
+                situacao = linha[i_ultimo_ano] if i_ultimo_ano is not None and i_ultimo_ano < len(linha) else None
+                variaveis[nome] = str(situacao).strip().lower() if situacao is not None else None
+        n = len(variaveis)
         if not n:
             descobertas.append(AbaDescoberta(aba, None, False, None, None,
                                              "cabeçalho de dicionário, mas nenhuma variável"))
             continue
-
-        anos = linhas[cab.linha + 1][cab.colunas["anos"]:] if cab.linha + 1 < len(linhas) else ()
-        ano_matriz = None
-        for valor in anos:
-            if not (ano := _ano(valor)):
-                break
-            ano_matriz = ano
 
         chave = identificar_tabela(aba.strip())
         if chave and chave not in usadas:
@@ -329,7 +336,7 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
             pelo_nome = melhor_assinatura(aba.strip(), ASSINATURA_TABELA)[0] == chave
             motivo = ("nome casa com a tabela " if pelo_nome
                       else "equivale, em publicação anterior, à tabela ") + t.rotulo
-            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, t.rotulo, motivo, n, ano_matriz))
+            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, t.rotulo, motivo, n, ano_matriz, variaveis))
             usadas[chave] = aba
             continue
 
@@ -342,7 +349,7 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
         usadas[nova] = aba
         descobertas.append(AbaDescoberta(
             aba, nova, False, f"F{PRIMEIRO_FID_NOVO + n_novas}",
-            _rotulo_de_aba(aba, _titulo(linhas[:cab.linha])), motivo, n, ano_matriz))
+            _rotulo_de_aba(aba, _titulo(linhas[:cab.linha])), motivo, n, ano_matriz, variaveis))
         n_novas += 1
     return descobertas
 

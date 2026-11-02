@@ -47,7 +47,10 @@ def detectar_encoding(caminho: Path) -> str:
 def detectar_delimitador(caminho: Path, encoding: str) -> str:
     """O separador mais frequente no cabeçalho, contado fora de aspas."""
     with open(caminho, encoding=encoding, errors="replace") as fh:
-        cabecalho = fh.readline()
+        return delimitador_da_linha(fh.readline())
+
+
+def delimitador_da_linha(cabecalho: str) -> str:
     fora_de_aspas = re.sub(r'"[^"]*"', "", cabecalho)
     contagem = {c: fora_de_aspas.count(c) for c in DELIMITADORES}
     melhor = max(contagem, key=lambda c: (contagem[c], c == ";"))
@@ -67,6 +70,24 @@ def primeiras_linhas(caminho: Path) -> tuple[list[str], list[str]]:
     colunas = [_limpar_celula(c).upper() for c in cabecalho.rstrip("\r\n").split(sep)]
     valores = [_limpar_celula(v) for v in primeira.rstrip("\r\n").split(sep)] if primeira else []
     return colunas, valores
+
+
+def cabecalho_de_bytes(linha: bytes) -> list[str]:
+    """Colunas (maiúsculas) a partir só dos bytes da 1ª linha, sem ler o arquivo.
+
+    Para conferir dentro do zip: a validação de codificação de `detectar_encoding`
+    exigiria descompactar o CSV inteiro. Numa linha de nomes de coluna, que são
+    ASCII no INEP, a tentativa em cascata basta.
+    """
+    for encoding in ENCODINGS_CANDIDATOS:
+        try:
+            texto = linha.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    texto = texto.rstrip("\r\n")
+    sep = delimitador_da_linha(texto)
+    return [c for c in (_limpar_celula(c).upper() for c in texto.split(sep)) if c]
 
 
 def ler_cabecalho_csv(caminho: Path) -> list[str]:

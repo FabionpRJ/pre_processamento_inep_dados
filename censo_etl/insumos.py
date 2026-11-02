@@ -204,6 +204,18 @@ def listar_zip(arquivo) -> dict[str, str] | None:
         _rebobinar(arquivo)
 
 
+def primeira_linha_zip(arquivo, nome: str, limite: int = 1 << 20) -> bytes | None:
+    """Só a 1ª linha de um membro do zip, descompactando o mínimo (o CSV de
+    Escola tem 140 MB)."""
+    try:
+        with zipfile.ZipFile(arquivo) as zf, zf.open(nome) as fh:
+            return fh.readline(limite)
+    except (zipfile.BadZipFile, KeyError):
+        return None
+    finally:
+        _rebobinar(arquivo)
+
+
 def ler_membro_zip(arquivo, nome: str) -> bytes | None:
     """Um único arquivo de dentro do zip, sem extrair o resto."""
     try:

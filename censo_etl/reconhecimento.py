@@ -5,7 +5,8 @@ que ficou de fora e por quê. É o instrumento para conferir um pacote de um
 ano novo: a interface o mostra antes do botão Processar, e a CLI o imprime
 com `python -m censo_etl reconhecer`.
 
-Lê só os nomes dos arquivos e o dicionário. PDFs não são abertos, então um
+Lê só os nomes dos arquivos, o dicionário e a 1ª linha de cada CSV, que é
+conferida com as variáveis do dicionário. PDFs não são abertos, então um
 Caderno que só se reconhece pelo texto da 1ª página aparece aqui como
 "não encontrado pelo nome" e é procurado de novo no processamento.
 """
@@ -17,9 +18,17 @@ from pathlib import Path
 
 from censo_etl.dicionario import AbaDescoberta, abas_do_dicionario
 from censo_etl.edicao import detectar_ano_em_cascata
-from censo_etl.insumos import EXTENSOES_DICIONARIO, classificar_nomes, ler_membro_zip, listar_zip
+from censo_etl.insumos import (
+    EXTENSOES_DICIONARIO,
+    classificar_nomes,
+    ler_membro_zip,
+    listar_zip,
+    primeira_linha_zip,
+)
+from censo_etl.leitura_csv import cabecalho_de_bytes, identificar_tabela_por_cabecalho
 from censo_etl.nomes import (
     ASSINATURA_QUESTIONARIO,
+    identificar_tabela,
     melhor_assinatura,
     nome_nao_e_caderno,
     pontuar_caderno,
@@ -50,6 +59,7 @@ class Reconhecimento:
     itens: list[Item] = field(default_factory=list)
     ano: str | None = None
     alertas: list[str] = field(default_factory=list)   # problemas do pacote como um todo
+    notas: list[str] = field(default_factory=list)     # informação, sem problema
 
     @property
     def ignorados(self) -> list[Item]:
@@ -62,6 +72,7 @@ class Reconhecimento:
     def como_texto(self) -> str:
         linhas = [f"Edição: {self.ano or 'não determinada'}"]
         linhas += [f"[aviso] {a}" for a in self.alertas]
+        linhas += [f"[info] {n}" for n in self.notas]
         tipo_atual = None
         for i in self.itens:
             if i.tipo != tipo_atual:
@@ -80,14 +91,20 @@ def reconhecer_zip(arquivo, abas: list[AbaDescoberta] | None = None) -> Reconhec
     if nomes is None:
         return None
     pacote = Path(str(getattr(arquivo, "name", arquivo))).name
-    return reconhecer_nomes(nomes, lambda n: ler_membro_zip(arquivo, n), pacote, abas)
+    return reconhecer_nomes(nomes, lambda n: ler_membro_zip(arquivo, n), pacote, abas,
+                            primeira_linha=lambda n: primeira_linha_zip(arquivo, n))
 
 
 def reconhecer_pasta(raiz: Path, abas: list[AbaDescoberta] | None = None) -> Reconhecimento:
     """Relatório de uma árvore de arquivos já extraída."""
     relativos = {str(p.relative_to(raiz)): str(p.relative_to(raiz))
                  for p in sorted(raiz.rglob("*")) if p.is_file()}
-    return reconhecer_nomes(relativos, lambda n: (raiz / n).read_bytes(), raiz.name, abas)
+    def primeira_linha(nome: str) -> bytes:
+        with open(raiz / nome, "rb") as fh:
+            return fh.readline(1 << 20)
+
+    return reconhecer_nomes(relativos, lambda n: (raiz / n).read_bytes(), raiz.name, abas,
+                            primeira_linha=primeira_linha)
 
 
 def reconhecer_nomes(
@@ -97,12 +114,14 @@ def reconhecer_nomes(
     abas: list[AbaDescoberta] | None = None,
     *,
     julgar_caderno: bool = True,
+    primeira_linha: Callable[[str], bytes | None] | None = None,
 ) -> Reconhecimento:
     """Núcleo do relatório.
 
     `nomes`: nomes internos (lista) ou `{interno: legível}`; `ler` devolve os
     bytes de um nome interno; `abas`, se já calculadas, evitam reler o dicionário.
     `julgar_caderno=False` quando o Caderno foi indicado à mão (arquivos separados).
+    `primeira_linha` devolve a 1ª linha de um CSV; sem ela, os CSVs não são conferidos.
     """
     legivel = nomes if isinstance(nomes, dict) else {n: n for n in nomes}
     achados = classificar_nomes(list(legivel))
@@ -114,14 +133,12 @@ def reconhecer_nomes(
     if julgar_caderno:
         _caderno(r, legivel, achados)
     _questionarios(r, legivel, achados.questionarios, tabelas)
+    _conferir_csvs(r, legivel, achados.csvs, abas, primeira_linha)
     usados = {achados.dicionario, achados.caderno, *achados.questionarios}
     for interno, nome in legivel.items():
-        if interno in usados or interno.lower().endswith((*EXTENSOES_DICIONARIO, ".pdf")):
+        if interno in usados or interno.lower().endswith((*EXTENSOES_DICIONARIO, ".pdf", ".csv")):
             continue
-        if interno.lower().endswith(".csv"):
-            r.itens.append(Item(CSV, nome, "—", False, "microdados não são lidos pelo serviço"))
-        else:
-            r.itens.append(Item(OUTRO, nome, "—", False, "não é insumo do serviço"))
+        r.itens.append(Item(OUTRO, nome, "—", False, "não é insumo do serviço"))
 
     if achados.dicionario:
         outros = [achados.caderno, *achados.questionarios, pacote]
@@ -232,3 +249,70 @@ def _questionarios(r: Reconhecimento, legivel: dict[str, str], pdfs: list[str], 
             r.itens.append(Item(QUESTIONARIO, legivel[pdf], "—", False,
                                 f'o questionário de {POR_CHAVE[chave].rotulo} é "{Path(legivel[vencedor]).name}" '
                                 f"({p_vencedor:.2f} contra {pontos:.2f})", pontos))
+
+
+def _conferir_csvs(r: Reconhecimento, legivel: dict[str, str], csvs: list[str],
+                   abas: list[AbaDescoberta], primeira_linha) -> None:
+    """Cabeçalho de cada CSV contra as variáveis da tabela correspondente.
+
+    Variável do dicionário ausente do CSV só é alerta se a matriz "Coleta por
+    ano" a dá como coletada no ano: as marcadas "n" estão descontinuadas, e é
+    esperado que não estejam nos dados.
+    """
+    if not csvs:
+        r.notas.append("O pacote não traz CSVs de dados: a conferência do dicionário com os "
+                       "dados não foi feita.")
+        return
+    tabelas = {d.chave: d for d in abas if d.chave}
+    variaveis = {c: {v.upper() for v in d.variaveis} for c, d in tabelas.items()}
+    conferidas: set[str] = set()
+    for interno in csvs:
+        nome, arquivo = legivel[interno], Path(legivel[interno]).name
+        linha = primeira_linha(interno) if primeira_linha and tabelas else None
+        colunas = cabecalho_de_bytes(linha) if linha else []
+        if not colunas:
+            motivo = "microdados não são lidos pelo serviço"
+            if primeira_linha and tabelas:
+                motivo += "; cabeçalho vazio ou ilegível"
+            r.itens.append(Item(CSV, nome, "—", False, motivo))
+            continue
+        por_conteudo, pontos = identificar_tabela_por_cabecalho(colunas, variaveis)
+        por_nome = identificar_tabela(arquivo)
+        chave = por_conteudo or (por_nome if por_nome in tabelas else None)
+        if chave is None:
+            r.itens.append(Item(CSV, nome, "—", False, f"cabeçalho de {len(colunas)} coluna(s) não "
+                                                       "corresponde a nenhuma tabela do dicionário"))
+            r.alertas.append(f'O CSV "{arquivo}" não corresponde a nenhuma tabela do dicionário: '
+                             "os dados dele ficariam sem metadado.")
+            continue
+        d = tabelas[chave]
+        conferidas.add(chave)
+        cols = set(colunas)
+        faltam = [v for v in d.variaveis if v.upper() not in cols]
+        coletadas = [v for v in faltam if d.variaveis[v] == "s"]
+        sobram = sorted(cols - variaveis[chave])
+        partes = [f"só o cabeçalho é lido, para conferir o dicionário: {len(cols)} coluna(s)"]
+        if faltam:
+            partes.append(f"{len(faltam)} variável(is) do dicionário fora do CSV, "
+                          f"{len(faltam) - len(coletadas)} delas não coletada(s) em {d.ano_matriz}")
+        if sobram:
+            partes.append(f"{len(sobram)} coluna(s) fora do dicionário")
+        r.itens.append(Item(CSV, nome, d.rotulo, False, "; ".join(partes),
+                            round(pontos, 2) if por_conteudo else None))
+        if coletadas:
+            r.alertas.append(f"{d.rotulo}: {len(coletadas)} variável(is) que o dicionário dá como "
+                             f'coletada(s) em {d.ano_matriz} não está(ão) no CSV "{arquivo}": '
+                             f"{_amostra(coletadas)}. O JSON vai descrevê-las, mas os dados não as trazem.")
+        if sobram:
+            r.alertas.append(f'{d.rotulo}: {len(sobram)} coluna(s) do CSV "{arquivo}" não está(ão) no '
+                             f"dicionário: {_amostra(sobram)}. Elas ficariam sem metadado.")
+    if primeira_linha is not None:
+        for c, d in tabelas.items():
+            if c not in conferidas:
+                r.notas.append(f"{d.rotulo}: nenhum CSV do pacote corresponde a esta tabela; a "
+                               "conferência com os dados não foi feita.")
+
+
+def _amostra(itens: list[str], n: int = 5) -> str:
+    extra = len(itens) - n
+    return ", ".join(itens[:n]) + (f" (+{extra})" if extra > 0 else "")

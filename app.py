@@ -113,6 +113,8 @@ def mostrar_reconhecimento(rec: Reconhecimento) -> None:
               "Virou": i.destino, "Usado": "sim" if i.usado else "não", "Motivo": i.motivo}
              for i in rec.itens],
             hide_index=True, width="stretch")
+        for nota in rec.notas:
+            st.caption(nota)
 
 def coletar_entradas() -> Entradas:
     modo = st.radio(

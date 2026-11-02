@@ -129,3 +129,51 @@ def test_nome_cp850_sem_marca_de_utf8_fica_legivel():
     utf8 = zipfile.ZipInfo("Educação.xlsx")
     utf8.flag_bits = 0x800
     assert nome_legivel(utf8) == "Educação.xlsx"
+
+
+def test_csv_conferido_com_o_dicionario():
+    """Só divergência que a matriz de anos não explica vira alerta."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tabela_de_Escola"
+    ws.append(_CAB)
+    ws.append([None] * 6 + [25, 26])
+    for i, (nome, situacao) in enumerate([("CO_ENTIDADE", "s"), ("IN_AGUA", "s"),
+                                          ("IN_ANTIGA", "n"), ("IN_SUMIU", "s")], start=1):
+        ws.append([i, nome, "d", "Num", 1, None, "s", situacao])
+    planilha = io.BytesIO()
+    wb.save(planilha)
+    pacote = _zip({
+        "dicionario_2026.xlsx": planilha.getvalue(),
+        "caderno_de_conceitos.pdf": b"",
+        "dados/escola_2026.csv": b'"CO_ENTIDADE";"IN_AGUA";"IN_NOVA"\r\n1;0;1\r\n',
+        "dados/outra_coisa.csv": b"X,Y,Z\n1,2,3\n",
+    })
+    r = reconhecer_zip(pacote)
+    assert r.alertas == [
+        'Escola: 1 variável(is) que o dicionário dá como coletada(s) em 2026 não está(ão) no CSV '
+        '"escola_2026.csv": IN_SUMIU. O JSON vai descrevê-las, mas os dados não as trazem.',
+        'Escola: 1 coluna(s) do CSV "escola_2026.csv" não está(ão) no dicionário: IN_NOVA. '
+        "Elas ficariam sem metadado.",
+        'O CSV "outra_coisa.csv" não corresponde a nenhuma tabela do dicionário: os dados dele '
+        "ficariam sem metadado.",
+    ]
+    item = _por_nome(r)["dados/escola_2026.csv"]
+    assert (item.destino, item.usado) == ("Escola", False)
+    assert item.motivo == ("só o cabeçalho é lido, para conferir o dicionário: 3 coluna(s); 2 variável(is) "
+                           "do dicionário fora do CSV, 1 delas não coletada(s) em 2026; "
+                           "1 coluna(s) fora do dicionário")
+
+
+def test_conferencia_pulada_sem_csv_ou_sem_correspondente():
+    sem_csv = reconhecer_zip(_zip({"dicionario_2026.xlsx": _dicionario({"Tabela_de_Escola": 1}),
+                                   "caderno_de_conceitos.pdf": b""}))
+    assert sem_csv.notas == ["O pacote não traz CSVs de dados: a conferência do dicionário com os "
+                             "dados não foi feita."]
+    so_um = reconhecer_zip(_zip({
+        "dicionario_2026.xlsx": _dicionario({"Tabela_de_Escola": 2, "Tabela_de_Turma": 1}),
+        "caderno_de_conceitos.pdf": b"",
+        "escola.csv": b"V1;V2\n"}))
+    assert so_um.alertas == []
+    assert so_um.notas == ["Turma: nenhum CSV do pacote corresponde a esta tabela; a conferência "
+                           "com os dados não foi feita."]
