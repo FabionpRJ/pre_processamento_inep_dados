@@ -357,6 +357,8 @@ def processar(entradas: Entradas, opcoes: Opcoes, assinatura_atual: tuple) -> No
         tem_censo_html=resultado.censo_html is not None,
         duracao=time.monotonic() - inicio,
         avisos=avisos_de_lacunas(ano, caderno is not None, pasta_q is not None),
+        avisos_processamento=resultado.avisos,
+        log="\n".join(janela.linhas),
     )
     st.session_state.assinatura = assinatura_atual
     avancar(100, "Concluído!")
@@ -370,6 +372,12 @@ def mostrar_resultado() -> None:
     st.success(mensagem_sucesso(resultado))
     for aviso in resultado.avisos:
         st.warning(aviso)
+    if resultado.avisos_processamento:
+        with st.expander(f"Avisos do processamento ({len(resultado.avisos_processamento)})",
+                         expanded=True):
+            st.code("\n".join(resultado.avisos_processamento), language="text", wrap_lines=True)
+    with st.expander("Log do processamento"):
+        st.code(resultado.log, language="text", wrap_lines=True)
     # "ignore": baixar não reexecuta o script (nem relê o zip e o dicionário).
     st.download_button("Baixar metadados (ZIP)", data=resultado.zip_bytes,
                        file_name=NOME_PACOTE, mime="application/zip", on_click="ignore")

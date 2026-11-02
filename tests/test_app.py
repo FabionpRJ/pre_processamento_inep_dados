@@ -60,6 +60,10 @@ def test_so_dicionario(dicionario_minimo):
         "Caderno de Conceitos ausente — `var_concept` ficou vazio.",
         "Questionários ausentes — `var_qstn_qstnlit` ficou vazio.",
     ]
+    # Os avisos do pipeline sobrevivem ao rerun que mostra o resultado.
+    avisos = _widget(at.expander, "Avisos do processamento")
+    assert "var_qstn_qstnlit ficará vazio" in avisos.code[0].value
+    assert "Lendo dicionário" in _widget(at.expander, "Log do processamento").code[0].value
     nomes = zipfile.ZipFile(io.BytesIO(at.session_state["resultado"].zip_bytes)).namelist()
     assert sorted(nomes) == ["ceb2025_censo.html", "ceb2025_relatorio_casamento.csv",
                              "json/ceb2025_microdados_tabela_escola_import_metadata_editor.json"]

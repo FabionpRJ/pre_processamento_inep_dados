@@ -19,7 +19,11 @@ class ResultadoApp:
     n_json: int
     tem_censo_html: bool
     duracao: float
-    avisos: list[str] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)          # lacunas de insumo, em destaque
+    # Avisos do pipeline e o log inteiro: a janela de log some no rerun que
+    # mostra o resultado, então o que ela disse precisa sobreviver aqui.
+    avisos_processamento: list[str] = field(default_factory=list)
+    log: str = ""
 
 
 def assinatura(uploads: list, opcoes: tuple) -> tuple:
