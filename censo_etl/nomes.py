@@ -125,13 +125,23 @@ def identificar_tabela(nome: str) -> str | None:
     return melhor_assinatura(nome, _ASSINATURAS_COM_APELIDOS)[0]
 
 
+def palavras_uteis(nome: str) -> list[str]:
+    """Palavras do nome sem o ruído e sem números, na ordem e grafia originais
+    ("Tabela_de_Avaliação_2026" → ["Avaliação"])."""
+    palavras = re.split(r"[\W_]+", re.sub(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])", " ", str(nome)))
+    uteis = []
+    for p in palavras:
+        base = sem_acento(p).lower()
+        if base and not _SO_DIGITOS_RE.match(base) and base not in TOKENS_RUIDO \
+                and _singular(base) not in TOKENS_RUIDO:
+            uteis.append(p)
+    return uteis
+
+
 def chave_de_nome(nome: str) -> str:
-    """Chave para uma tabela nova, a partir do nome da aba: as palavras que
-    sobram sem o ruído, na ordem original ("Tabela_de_Avaliação" → "avaliacao")."""
-    palavras = re.split(r"[^a-z0-9]+", _FRONTEIRA_ALFANUM_RE.sub(" ", sem_acento(str(nome)).lower()))
-    uteis = [p for p in palavras if p and not _SO_DIGITOS_RE.match(p)
-             and p not in TOKENS_RUIDO and _singular(p) not in TOKENS_RUIDO]
-    return "_".join(uteis)
+    """Chave para uma tabela nova: as palavras úteis do nome da aba, sem acento
+    ("Tabela_de_Avaliação" → "avaliacao")."""
+    return "_".join(sem_acento(p).lower() for p in palavras_uteis(nome))
 
 
 def identificar_questionario(nome: str) -> str | None:

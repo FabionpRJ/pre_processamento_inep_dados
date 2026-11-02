@@ -31,6 +31,7 @@ from censo_etl.insumos import (
 )
 from censo_etl.logs import registrar_saida, remover_saida
 from censo_etl.pipeline import gerar_metadados
+from censo_etl.reconhecimento import ABA, Reconhecimento, reconhecer_nomes, reconhecer_zip
 from censo_etl.servico import (
     NOME_PACOTE,
     ResultadoApp,
@@ -89,6 +90,30 @@ class Opcoes:
 # Entradas
 # ---------------------------------------------------------------------------
 
+@st.cache_data(max_entries=4, show_spinner=False)
+def _abas(conteudo: bytes):
+    """Descoberta das tabelas, uma vez por dicionário (roda a cada rerun)."""
+    return abas_do_dicionario(conteudo)
+
+
+def mostrar_reconhecimento(rec: Reconhecimento) -> None:
+    """O que o pacote trouxe, o que cada coisa virou e o que ficou de fora."""
+    for alerta in rec.alertas:
+        st.warning(alerta)
+    if novas := rec.tabelas_novas:
+        st.warning("Tabela(s) nova(s), sem correspondente conhecido: "
+                   + ", ".join(f"**{i.destino}** (aba `{i.nome}`)" for i in novas)
+                   + ". Elas geram JSON, mas sem questionário nem seções do Caderno associados.")
+    usados = len(rec.itens) - len(rec.ignorados)
+    with st.expander(f"Reconhecimento do pacote: {usados} usado(s), {len(rec.ignorados)} ignorado(s)"
+                     + (f" · edição {rec.ano}" if rec.ano else ""),
+                     expanded=bool(rec.alertas or novas)):
+        st.dataframe(
+            [{"Tipo": i.tipo, "Arquivo ou aba": i.nome if i.tipo == ABA else Path(i.nome).name,
+              "Virou": i.destino, "Usado": "sim" if i.usado else "não", "Motivo": i.motivo}
+             for i in rec.itens],
+            hide_index=True, width="stretch")
+
 def coletar_entradas() -> Entradas:
     modo = st.radio(
         "Forma de envio dos insumos", [MODO_ZIP, MODO_ARQUIVOS], horizontal=True,
@@ -120,17 +145,8 @@ def _entradas_zip() -> Entradas:
         st.stop()
     entradas.zip_info = info
     entradas.dicionario_bytes = ler_membro_zip(arquivo, info.dicionario)
-    with st.expander("Conteúdo identificado no zip", expanded=False):
-        linhas = [
-            f"- **Dicionário:** `{Path(info.dicionario).name}`",
-            "- **Caderno de Conceitos:** "
-            + (f"`{Path(info.caderno).name}`" if info.caderno else "_não encontrado_"),
-            f"- **Questionários:** {len(info.questionarios)} PDF(s)",
-        ]
-        if info.csvs:
-            linhas.append(f"- **CSVs de microdados:** {len(info.csvs)} — **ignorados**, "
-                          "o pipeline não lê os dados.")
-        st.markdown("\n".join(linhas))
+    if rec := reconhecer_zip(arquivo, abas=_abas(entradas.dicionario_bytes)):
+        mostrar_reconhecimento(rec)
     return entradas
 
 
@@ -161,6 +177,11 @@ def _entradas_arquivos() -> Entradas:
         help="PDFs no padrão '<Nome> <ano>.pdf' (Escola, Aluno, Turma, Gestor Escolar, "
              "Profissional Escolar). Fonte das questões literais (var_qstn_qstnlit).",
     ) or []) if usar_questionarios else []
+    if dicionario is not None:
+        # O Caderno foi indicado à mão: o relatório não o julga pelo nome.
+        nomes = [dicionario.name, *(q.name for q in questionarios)]
+        mostrar_reconhecimento(reconhecer_nomes(
+            nomes, lambda nome: None, abas=_abas(bytes(dicionario.getbuffer())), julgar_caderno=False))
     return Entradas(
         MODO_ARQUIVOS, uploads=[dicionario, caderno, *questionarios],
         dicionario_bytes=bytes(dicionario.getbuffer()) if dicionario else None,
@@ -175,7 +196,7 @@ def _entradas_arquivos() -> Entradas:
 
 def escolher_tabelas(dicionario_bytes: bytes) -> list[str]:
     """Multiselect alimentado pelas abas do dicionário."""
-    tabelas = tabelas_em_ordem(abas_do_dicionario(dicionario_bytes) or [])
+    tabelas = tabelas_em_ordem(_abas(dicionario_bytes) or [])
     opcoes = [d.chave for d in tabelas]
     rotulos = {d.chave: d.rotulo for d in tabelas}
     if not opcoes:

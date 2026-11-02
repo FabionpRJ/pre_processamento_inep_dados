@@ -36,6 +36,31 @@ def test_zip_corrompido():
     assert [e.value for e in at.error] == ["O .zip não pôde ser lido — arquivo corrompido ou incompleto."]
 
 
+def test_zip_mostra_reconhecimento_e_tabela_nova(dicionario_minimo):
+    import openpyxl
+
+    wb = openpyxl.load_workbook(dicionario_minimo)
+    nova = wb.copy_worksheet(wb["Tabela_de_Escola"])
+    nova.title = "Tabela_de_Avaliação"
+    nova["A1"] = "Dicionário de Variáveis - Tabela de Avaliação"
+    planilha = io.BytesIO()
+    wb.save(planilha)
+    pacote = io.BytesIO()
+    with zipfile.ZipFile(pacote, "w") as zf:
+        zf.writestr("dicionario_2025.xlsx", planilha.getvalue())
+        zf.writestr("Escola 2025.pdf", b"")
+
+    at = _app()
+    _widget(at.file_uploader, ".zip").set_value(("pacote.zip", pacote.getvalue(), "application/zip")).run()
+    avisos = [w.value for w in at.warning]
+    assert any(a.startswith("Caderno de Conceitos ausente") for a in avisos)
+    assert any("**Avaliação (F7)** (aba `Tabela_de_Avaliação`)" in a for a in avisos)
+    assert _widget(at.expander, "Reconhecimento do pacote").label.startswith(
+        "Reconhecimento do pacote: 4 usado(s), 1 ignorado(s) · edição 2025")
+    assert [m.value for m in at.multiselect] == [["escola", "avaliacao"]]
+    assert not at.exception
+
+
 def test_opcional_marcado_sem_arquivo_bloqueia(dicionario_minimo):
     at = _app()
     _modo_arquivos(at)

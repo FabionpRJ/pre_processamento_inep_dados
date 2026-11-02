@@ -171,6 +171,39 @@ def inspecionar_zip(arquivo) -> NomesClassificados | None:
     return classificar_nomes(nomes)
 
 
+_FLAG_UTF8 = 0x800
+
+
+def nome_legivel(info: zipfile.ZipInfo) -> str:
+    """Nome da entrada para exibição.
+
+    Sem a marca de UTF-8, o zipfile decodifica o nome como CP437. Os pacotes de
+    2022 e 2023 foram gravados em CP850 (Windows em português), e "Educação"
+    aparecia como "Educaç╞o". O nome original continua sendo o usado para ler.
+    """
+    if info.flag_bits & _FLAG_UTF8:
+        return info.filename
+    try:
+        bruto = info.filename.encode("cp437")
+    except UnicodeEncodeError:
+        return info.filename
+    try:
+        return bruto.decode("utf-8")
+    except UnicodeDecodeError:
+        return bruto.decode("cp850")
+
+
+def listar_zip(arquivo) -> dict[str, str] | None:
+    """`{nome no zip: nome legível}` dos arquivos (sem pastas). None se ilegível."""
+    try:
+        with zipfile.ZipFile(arquivo) as zf:
+            return {i.filename: nome_legivel(i) for i in zf.infolist() if not i.is_dir()}
+    except zipfile.BadZipFile:
+        return None
+    finally:
+        _rebobinar(arquivo)
+
+
 def ler_membro_zip(arquivo, nome: str) -> bytes | None:
     """Um único arquivo de dentro do zip, sem extrair o resto."""
     try:

@@ -1,5 +1,6 @@
 """Linha de comando.
 
+    python -m censo_etl reconhecer pacote.zip|pasta
     python -m censo_etl gerar [dicionario.xlsx] [pasta_saida] [pasta_questionarios] [caderno.pdf]
     python -m censo_etl criar-sav-vazio [pasta_json] [pasta_saida] [--tabelas ...]
     python -m censo_etl popular-sav [pasta_csv] [pasta_sav] [--modo {1,2}] [--tabelas ...]
@@ -50,6 +51,24 @@ def _gerar(args: argparse.Namespace) -> int:
     )
     print(f"\nConcluído: {len(resultado.jsons)} JSON(s), {len(resultado.avisos)} aviso(s).")
     return 0
+
+
+def _reconhecer(args: argparse.Namespace) -> int:
+    """Só o relatório de reconhecimento: o que o pacote trouxe e o que fica de fora."""
+    from censo_etl.reconhecimento import reconhecer_pasta, reconhecer_zip
+
+    caminho = Path(args.pacote)
+    if caminho.is_dir():
+        relatorio = reconhecer_pasta(caminho)
+    elif caminho.is_file():
+        relatorio = reconhecer_zip(caminho)
+        if relatorio is None:
+            raise EntradaInvalida(f'"{caminho}" não é um .zip legível.')
+    else:
+        raise EntradaInvalida(f'Arquivo ou pasta não encontrado: "{caminho}"')
+    print(relatorio.como_texto())
+    tem_tabela = any(i.tipo == "Aba do dicionário" and i.usado for i in relatorio.itens)
+    return 0 if tem_tabela else 1
 
 
 def _criar_sav_vazio(args: argparse.Namespace) -> int:
@@ -108,6 +127,10 @@ def criar_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m censo_etl",
                                      description="ETL de metadados do Censo Escolar (INEP).")
     sub = parser.add_subparsers(dest="comando", required=True)
+
+    p = sub.add_parser("reconhecer", help="O que um pacote traz e o que cada arquivo e aba vira, sem processar")
+    p.add_argument("pacote", help="ZIP do INEP ou pasta com os insumos")
+    p.set_defaults(executar=_reconhecer)
 
     p = sub.add_parser("gerar", help="JSONs do Metadata Editor + censo.html + relatório")
     p.add_argument("dicionario", nargs="?", help="Dicionário .xlsx (padrão: o do diretório atual)")

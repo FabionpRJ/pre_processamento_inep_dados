@@ -22,7 +22,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from censo_etl.erros import EntradaInvalida
-from censo_etl.nomes import ASSINATURA_TABELA, chave_de_nome, identificar_tabela, melhor_assinatura
+from censo_etl.nomes import (
+    ASSINATURA_TABELA,
+    chave_de_nome,
+    identificar_tabela,
+    melhor_assinatura,
+    palavras_uteis,
+)
 from censo_etl.tabelas import CHAVES, POR_CHAVE, PRIMEIRO_FID_NOVO
 from censo_etl.texto import espacos_normalizados, normalizar
 
@@ -263,6 +269,7 @@ class AbaDescoberta:
     rotulo: str | None
     motivo: str
     n_variaveis: int = 0
+    ano_matriz: str | None = None   # último ano da matriz "Coleta por ano"
 
 
 def _rotulo_de_aba(aba: str, titulo: str) -> str:
@@ -273,7 +280,7 @@ def _rotulo_de_aba(aba: str, titulo: str) -> str:
         if resto:
             return resto[0].upper() + resto[1:]
     # Sem título: o nome da aba sem o ruído ("microdados_unidade_coleta" → "Unidade coleta").
-    texto = chave_de_nome(aba).replace("_", " ") or " ".join(aba.replace("_", " ").split())
+    texto = " ".join(palavras_uteis(aba)) or " ".join(aba.replace("_", " ").split())
     return texto[:1].upper() + texto[1:]
 
 
@@ -309,13 +316,20 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
                                              "cabeçalho de dicionário, mas nenhuma variável"))
             continue
 
+        anos = linhas[cab.linha + 1][cab.colunas["anos"]:] if cab.linha + 1 < len(linhas) else ()
+        ano_matriz = None
+        for valor in anos:
+            if not (ano := _ano(valor)):
+                break
+            ano_matriz = ano
+
         chave = identificar_tabela(aba.strip())
         if chave and chave not in usadas:
             t = POR_CHAVE[chave]
             pelo_nome = melhor_assinatura(aba.strip(), ASSINATURA_TABELA)[0] == chave
             motivo = ("nome casa com a tabela " if pelo_nome
                       else "equivale, em publicação anterior, à tabela ") + t.rotulo
-            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, t.rotulo, motivo, n))
+            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, t.rotulo, motivo, n, ano_matriz))
             usadas[chave] = aba
             continue
 
@@ -328,7 +342,7 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
         usadas[nova] = aba
         descobertas.append(AbaDescoberta(
             aba, nova, False, f"F{PRIMEIRO_FID_NOVO + n_novas}",
-            _rotulo_de_aba(aba, _titulo(linhas[:cab.linha])), motivo, n))
+            _rotulo_de_aba(aba, _titulo(linhas[:cab.linha])), motivo, n, ano_matriz))
         n_novas += 1
     return descobertas
 
