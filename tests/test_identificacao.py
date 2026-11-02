@@ -191,3 +191,20 @@ def test_nomes_de_saida():
 def test_artefatos_gerados_sao_reidentificaveis(tabela):
     assert identificar_tabela(nome_saida_sav(tabela, 2025)) == tabela
     assert identificar_tabela(nome_saida_json(tabela, 2025)) == tabela
+
+
+def test_caderno_pelo_texto_nao_aceita_questionario_nem_leia_me(tmp_path, monkeypatch):
+    """Pacotes de 2022-2024: sem Caderno pelo nome, o formulário de Turma passava
+    no teste de texto da 1ª página e virava Caderno."""
+    import censo_etl.insumos as insumos
+
+    for rel in ["Anexos/ANEXO II - Questionários/Turma.pdf", "Anexos/ANEXO II - Questionários/Escola.pdf",
+                "leia-me/Leia-me.pdf", "Anexos/ANEXO I - Dicionário de Dados/dicionário_dados.xlsx"]:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"")
+    monkeypatch.setattr(insumos, "eh_caderno_pelo_texto", lambda caminho: True)
+    assert insumos.localizar_insumos(tmp_path).caderno is None
+
+    # Um PDF que o nome não classifica continua podendo ser reconhecido pelo texto.
+    (tmp_path / "leia-me" / "documento_orientador.pdf").write_bytes(b"")
+    assert insumos.localizar_insumos(tmp_path).caderno.name == "documento_orientador.pdf"

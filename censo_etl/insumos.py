@@ -18,6 +18,7 @@ from censo_etl.nomes import (
     LIMIAR_NOME,
     identificar_questionario,
     identificar_tabela,
+    nome_nao_e_caderno,
     pontuar_assinatura,
     pontuar_caderno,
     pontuar_dicionario,
@@ -117,9 +118,14 @@ def localizar_insumos(raiz: Path) -> InsumosLocalizados:
 
     caderno = relativos.get(achados.caderno) if achados.caderno else None
     if caderno is None:
+        # O texto só decide entre os PDFs que o nome não classificou: o formulário
+        # de Turma também fala em "conceito", "orientação" e "Censo Escolar" e, sem
+        # esta exclusão, virava Caderno nos pacotes de 2022-2024 (que não têm um).
+        questionarios = set(achados.questionarios)
         caderno = next(
             (p for rel, p in sorted(relativos.items())
-             if rel.lower().endswith(".pdf") and eh_caderno_pelo_texto(p)),
+             if rel.lower().endswith(".pdf") and rel not in questionarios
+             and not nome_nao_e_caderno(Path(rel).name) and eh_caderno_pelo_texto(p)),
             None,
         )
 

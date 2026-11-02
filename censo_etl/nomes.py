@@ -123,6 +123,11 @@ def identificar_questionario(nome: str) -> str | None:
     return melhor_assinatura(nome, ASSINATURA_QUESTIONARIO)[0]
 
 
+def nome_nao_e_caderno(nome: str) -> bool:
+    """O nome diz que o PDF é outro documento do pacote (leia-me, nota técnica…)."""
+    return bool(tokens_arquivo(Path(nome).stem) & TOKENS_NAO_CADERNO)
+
+
 def pontuar_caderno(nome: str) -> float:
     """O quanto um nome de PDF parece ser o Caderno de Conceitos."""
     tokens = tokens_arquivo(Path(nome).stem)
