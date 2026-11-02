@@ -172,11 +172,16 @@ def montar_variavel(
     }
 
 
+def fid_da_tabela(tabela: TabelaDicionario) -> str:
+    """O que `ler_dicionario` atribuiu; numa tabela montada à mão, o do registro."""
+    return tabela.fid or POR_CHAVE[tabela.chave].fid
+
+
 def montar_datafile(tabela: TabelaDicionario, ano: str | None) -> dict:
     """Cabeçalho do JSON. `file_name` declara o `.sav` a que o metadado se refere
     (é por ele que o Metadata Editor os amarra); `case_count` sai 0 porque os
     microdados não são lidos."""
-    fid = POR_CHAVE[tabela.chave].fid
+    fid = fid_da_tabela(tabela)
     return {
         "file_id":    fid,
         "fid":        fid,
@@ -193,7 +198,7 @@ def gravar_json(
     ano: str | None,
     enriquecimento: dict[str, EnriquecimentoVariavel],
 ) -> Path:
-    fid = POR_CHAVE[tabela.chave].fid
+    fid = fid_da_tabela(tabela)
     # O universo segue o ano do DICIONÁRIO, não o ano que nomeia a saída.
     universo = universo_publicacao(tabela.ano_dicionario or ano)
     payload = {

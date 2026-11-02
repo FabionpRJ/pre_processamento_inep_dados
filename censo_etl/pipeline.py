@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class ResultadoTabela:
     chave: str
+    rotulo: str
     json: Path
     n_variaveis: int
     n_questoes: int
@@ -298,7 +299,8 @@ def _processar_tabela(
         ))
 
     resumo = ResultadoTabela(
-        chave=tabela.chave, json=caminho, n_variaveis=len(tabela.variaveis),
+        chave=tabela.chave, rotulo=tabela.rotulo or rotulo(tabela.chave), json=caminho,
+        n_variaveis=len(tabela.variaveis),
         n_questoes=len(questoes), n_com_questao=sum(1 for q, _ in casamento.values() if q),
         n_com_caderno=len(caderno), n_com_conceito=len(conceitos),
         n_imputacao=n_imputacao, n_nao_resposta=n_nao_resposta,
@@ -320,7 +322,7 @@ def _registrar_tabela(r: ResultadoTabela, sentinelas_sem_marcador: list[str]) ->
         detalhes.append(f"{r.n_com_conceito}/{n} vars com var_concept")
     log.info("  OK: %s  (%s)", r.json.name, ", ".join(detalhes))
 
-    nome = rotulo(r.chave)
+    nome = r.rotulo
     if r.n_questoes == 0:
         log.warning("%s: nenhuma questão disponível — var_qstn_qstnlit ficará vazio nas %d variáveis.",
                     nome, n)

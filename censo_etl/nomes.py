@@ -33,6 +33,9 @@ TOKENS_RUIDO: frozenset[str] = frozenset({
 })
 
 ASSINATURA_TABELA: dict[str, frozenset[str]] = {t.chave: t.assinatura for t in TABELAS}
+# Assinatura principal e apelidos de outras publicações, para abas e CSVs.
+_ASSINATURAS_COM_APELIDOS: list[tuple[str, frozenset[str]]] = [
+    (t.chave, a) for t in TABELAS for a in (t.assinatura, *t.apelidos)]
 ASSINATURA_QUESTIONARIO: dict[str, frozenset[str]] = {
     t.chave: t.assinatura_questionario for t in TABELAS
 }
@@ -96,15 +99,19 @@ def pontuar_assinatura(tokens: set[str], assinatura: frozenset[str]) -> float:
 
 
 def melhor_assinatura(
-    nome: str, assinaturas: dict[str, frozenset[str]]
+    nome: str, assinaturas
 ) -> tuple[str | None, float]:
     """Melhor chave para `nome` e sua pontuação; empate vai para a assinatura
-    mais específica. Abaixo de `LIMIAR_NOME` devolve `(None, pontos)`."""
+    mais específica. Abaixo de `LIMIAR_NOME` devolve `(None, pontos)`.
+
+    `assinaturas`: `{chave: assinatura}` ou pares `(chave, assinatura)`, que
+    permitem mais de uma assinatura por chave."""
     tokens = tokens_arquivo(Path(str(nome)).stem)
     if not tokens:
         return None, 0.0
     melhor, pontos, especificidade = None, 0.0, 0
-    for chave, assinatura in assinaturas.items():
+    pares = assinaturas.items() if isinstance(assinaturas, dict) else assinaturas
+    for chave, assinatura in pares:
         p = pontuar_assinatura(tokens, assinatura)
         if p > pontos or (p == pontos and p > 0 and len(assinatura) > especificidade):
             melhor, pontos, especificidade = chave, p, len(assinatura)
@@ -114,8 +121,17 @@ def melhor_assinatura(
 
 
 def identificar_tabela(nome: str) -> str | None:
-    """Tabela a que um CSV, uma aba do dicionário ou um artefato gerado se refere."""
-    return melhor_assinatura(nome, ASSINATURA_TABELA)[0]
+    """Tabela conhecida a que um CSV, uma aba do dicionário ou um artefato gerado se refere."""
+    return melhor_assinatura(nome, _ASSINATURAS_COM_APELIDOS)[0]
+
+
+def chave_de_nome(nome: str) -> str:
+    """Chave para uma tabela nova, a partir do nome da aba: as palavras que
+    sobram sem o ruído, na ordem original ("Tabela_de_Avaliação" → "avaliacao")."""
+    palavras = re.split(r"[^a-z0-9]+", _FRONTEIRA_ALFANUM_RE.sub(" ", sem_acento(str(nome)).lower()))
+    uteis = [p for p in palavras if p and not _SO_DIGITOS_RE.match(p)
+             and p not in TOKENS_RUIDO and _singular(p) not in TOKENS_RUIDO]
+    return "_".join(uteis)
 
 
 def identificar_questionario(nome: str) -> str | None:

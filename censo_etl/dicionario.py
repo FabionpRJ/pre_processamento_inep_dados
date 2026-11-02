@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from censo_etl.erros import EntradaInvalida
-from censo_etl.nomes import identificar_tabela
-from censo_etl.tabelas import CHAVES
+from censo_etl.nomes import ASSINATURA_TABELA, chave_de_nome, identificar_tabela, melhor_assinatura
+from censo_etl.tabelas import CHAVES, POR_CHAVE, PRIMEIRO_FID_NOVO
 from censo_etl.texto import espacos_normalizados, normalizar
 
 log = logging.getLogger(__name__)
@@ -80,6 +80,10 @@ class TabelaDicionario:
     ano_dicionario: str | None   # última coluna de "Coleta por ano"
     aba: str = ""                # nome da aba como está na planilha
     alertas: list[str] = field(default_factory=list)   # verificações de plausibilidade
+    # Postos por `ler_dicionario`; None numa TabelaDicionario montada à mão,
+    # que então usa o registro de tabelas.py.
+    fid: str | None = None
+    rotulo: str | None = None
 
 
 def parse_categoria(texto) -> tuple[dict[int, str], list[str]]:
@@ -245,38 +249,147 @@ def _amostra(itens: list[str], n: int = 5) -> str:
     return ", ".join(itens[:n]) + (f" (+{extra})" if extra > 0 else "")
 
 
-def ler_dicionario(caminho: Path) -> dict[str, TabelaDicionario]:
-    """Todas as abas reconhecidas, na ordem canônica das tabelas.
+# ---------------------------------------------------------------------------
+# Descoberta das tabelas
+# ---------------------------------------------------------------------------
 
-    Abas não reconhecidas são avisadas e ignoradas.
+@dataclass
+class AbaDescoberta:
+    """O que uma aba do dicionário virou, e por quê."""
+    aba: str                    # nome como está na planilha
+    chave: str | None           # None: a aba não é tabela e fica de fora
+    conhecida: bool             # casou com uma tabela do registro (tabelas.py)
+    fid: str | None
+    rotulo: str | None
+    motivo: str
+    n_variaveis: int = 0
+
+
+def _rotulo_de_aba(aba: str, titulo: str) -> str:
+    """"Dicionário de Variáveis - Tabela de Avaliação" → "Avaliação"; sem título, o nome da aba."""
+    if titulo != TITULO_PADRAO and " - " in titulo:
+        resto = titulo.split(" - ", 1)[1].strip()
+        resto = re.sub(r"^tabela\s+(de\s+|da\s+|do\s+)?", "", resto, flags=re.IGNORECASE)
+        if resto:
+            return resto[0].upper() + resto[1:]
+    # Sem título: o nome da aba sem o ruído ("microdados_unidade_coleta" → "Unidade coleta").
+    texto = chave_de_nome(aba).replace("_", " ") or " ".join(aba.replace("_", " ").split())
+    return texto[:1].upper() + texto[1:]
+
+
+def descobrir_abas(wb) -> list[AbaDescoberta]:
+    """Classifica as abas da planilha, na ordem em que aparecem.
+
+    Toda aba com cabeçalho de dicionário e ao menos uma variável é uma tabela.
+    A que casa com o registro (pelo nome ou por apelido de publicação anterior)
+    ganha a chave e o `fid` dele; a que não casa vira tabela nova, com chave
+    tirada do nome da aba e `fid` a partir de F7.
+    """
+    descobertas: list[AbaDescoberta] = []
+    usadas: dict[str, str] = {}
+    n_novas = 0
+    for ws in wb.worksheets:
+        aba = str(ws.title)
+        if hasattr(ws, "reset_dimensions"):
+            # Modo read_only: a dimensão gravada no arquivo pode estar errada (no
+            # dicionário de 2023 ela diz uma linha só) e iter_rows pararia nela.
+            ws.reset_dimensions()
+        linhas = list(ws.iter_rows(values_only=True))
+        cab = localizar_cabecalho(linhas)
+        if cab is None:
+            descobertas.append(AbaDescoberta(aba, None, False, None, None,
+                                             "sem linha de cabeçalho de dicionário"))
+            continue
+        i_ordem, i_nome = cab.colunas["ordem"], cab.colunas["nome"]
+        n = sum(1 for linha in linhas[cab.linha + 2:]
+                if linha and len(linha) > max(i_ordem, i_nome)
+                and isinstance(linha[i_ordem], (int, float)) and str(linha[i_nome] or "").strip())
+        if not n:
+            descobertas.append(AbaDescoberta(aba, None, False, None, None,
+                                             "cabeçalho de dicionário, mas nenhuma variável"))
+            continue
+
+        chave = identificar_tabela(aba.strip())
+        if chave and chave not in usadas:
+            t = POR_CHAVE[chave]
+            pelo_nome = melhor_assinatura(aba.strip(), ASSINATURA_TABELA)[0] == chave
+            motivo = ("nome casa com a tabela " if pelo_nome
+                      else "equivale, em publicação anterior, à tabela ") + t.rotulo
+            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, t.rotulo, motivo, n))
+            usadas[chave] = aba
+            continue
+
+        motivo = (f'a tabela {POR_CHAVE[chave].rotulo} já veio da aba "{usadas[chave]}"' if chave
+                  else "nome não casa com nenhuma tabela conhecida")
+        base = chave_de_nome(aba) or f"aba_{len(descobertas) + 1}"
+        nova, k = base, 2
+        while nova in POR_CHAVE or nova in usadas:
+            nova, k = f"{base}_{k}", k + 1
+        usadas[nova] = aba
+        descobertas.append(AbaDescoberta(
+            aba, nova, False, f"F{PRIMEIRO_FID_NOVO + n_novas}",
+            _rotulo_de_aba(aba, _titulo(linhas[:cab.linha])), motivo, n))
+        n_novas += 1
+    return descobertas
+
+
+def _ordem(d: AbaDescoberta) -> tuple[int, int]:
+    """Conhecidas na ordem canônica; novas depois, na ordem do dicionário."""
+    return (CHAVES.index(d.chave), 0) if d.conhecida else (len(CHAVES), int(d.fid[1:]))
+
+
+def ler_dicionario(caminho: Path) -> dict[str, TabelaDicionario]:
+    """Todas as tabelas do dicionário: as conhecidas na ordem canônica, as novas depois.
+
+    Abas que não são tabela são avisadas e ignoradas; tabelas novas, avisadas.
     """
     import openpyxl
 
     wb = openpyxl.load_workbook(caminho, data_only=True)
-    abas: dict[str, str] = {}
-    for nome_aba in wb.sheetnames:
-        if tabela := identificar_tabela(nome_aba.strip()):
-            abas.setdefault(tabela, nome_aba)
-        else:
-            log.warning('Aba "%s" não reconhecida como tabela do Censo; ignorando.', nome_aba)
-    return {chave: ler_aba(chave, wb[abas[chave]]) for chave in CHAVES if chave in abas}
+    tabelas: dict[str, TabelaDicionario] = {}
+    for d in tabelas_em_ordem(_registrar(descobrir_abas(wb))):
+        tabela = ler_aba(d.chave, wb[d.aba])
+        tabela.fid, tabela.rotulo = d.fid, d.rotulo
+        tabelas[d.chave] = tabela
+    return tabelas
 
 
-def tabelas_do_dicionario(fonte) -> list[str]:
-    """Tabelas com aba no dicionário, em ordem canônica, lendo só os nomes das abas.
+def _registrar(descobertas: list[AbaDescoberta]) -> list[AbaDescoberta]:
+    for d in descobertas:
+        if d.chave is None:
+            log.warning('Aba "%s" do dicionário ignorada: %s.', d.aba.strip(), d.motivo)
+        elif not d.conhecida:
+            log.warning('Aba "%s" do dicionário (%s) vira a tabela nova "%s" (%s, %s): sem '
+                        "questionário nem seções do Caderno associados. Se ela equivale a uma "
+                        "tabela conhecida, acrescente um apelido em censo_etl/tabelas.py.",
+                        d.aba.strip(), d.motivo, d.chave, d.rotulo, d.fid)
+        elif d.motivo.startswith("equivale"):
+            log.info('  Aba "%s" tratada como %s (%s): %s.', d.aba.strip(), d.rotulo, d.fid, d.motivo)
+    return descobertas
 
-    `fonte`: caminho, `bytes` ou file-like. Arquivo ilegível → lista vazia.
-    """
+
+def abas_do_dicionario(fonte) -> list[AbaDescoberta] | None:
+    """`descobrir_abas` sobre caminho, `bytes` ou file-like. Ilegível → None."""
     import openpyxl
 
     if isinstance(fonte, (bytes, bytearray, memoryview)):
         fonte = io.BytesIO(bytes(fonte))
     try:
-        wb = openpyxl.load_workbook(fonte, read_only=True)
+        # data_only: no dicionário de 2023 a coluna "N" é fórmula (=A10+1).
+        wb = openpyxl.load_workbook(fonte, read_only=True, data_only=True)
     except Exception:
-        return []
+        return None
     try:
-        achadas = {t for aba in wb.sheetnames if (t := identificar_tabela(aba.strip()))}
+        return descobrir_abas(wb)
     finally:
         wb.close()
-    return [t for t in CHAVES if t in achadas]
+
+
+def tabelas_em_ordem(abas: list[AbaDescoberta]) -> list[AbaDescoberta]:
+    """Só as abas que são tabela, na ordem de `ler_dicionario`."""
+    return sorted((d for d in abas if d.chave), key=_ordem)
+
+
+def tabelas_do_dicionario(fonte) -> list[str]:
+    """Chaves das tabelas do dicionário, na ordem de `ler_dicionario`. Ilegível → []."""
+    return [d.chave for d in tabelas_em_ordem(abas_do_dicionario(fonte) or [])]

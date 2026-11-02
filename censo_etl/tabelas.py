@@ -1,7 +1,13 @@
-"""As seis tabelas do Censo Escolar, descritas num registro único.
+"""Tabelas do Censo Escolar que pedem tratamento próprio.
+
+Não é a lista do que existe: as tabelas de uma edição são as abas do seu
+dicionário (`dicionario.descobrir_abas`). Este registro só dá, às tabelas que
+já conhecemos, o `fid`, o nome de saída, o questionário e as seções do
+Caderno. Uma aba que não casa com nenhuma vira tabela nova, sem eles.
 
 A ordem de `TABELAS` é a ordem canônica: define a ordem das abas lidas, dos
-JSONs gerados e o desempate da identificação por nome.
+JSONs gerados e o desempate da identificação por nome. Tabelas novas vêm
+depois, na ordem do dicionário.
 """
 from __future__ import annotations
 
@@ -17,11 +23,16 @@ class Tabela:
     assinatura: frozenset[str]              # tokens que identificam CSV/aba
     assinatura_questionario: frozenset[str] # tokens que identificam o PDF
     secoes_caderno: tuple[str, ...]         # seções do Caderno de Conceitos
+    # Nomes de aba/arquivo de outras publicações que equivalem a esta tabela.
+    apelidos: tuple[frozenset[str], ...] = ()
 
 
 TABELAS: tuple[Tabela, ...] = (
+    # Até 2024 o INEP publicava uma tabela larga por escola ("microdados_unidade_coleta",
+    # "Cadastro_Escolas") em vez das seis; ela equivale a Escola, que tem a mesma unidade.
     Tabela("escola", "F1", "Escola", "tabela_escola",
-           frozenset({"escola"}), frozenset({"escola"}), ("escola",)),
+           frozenset({"escola"}), frozenset({"escola"}), ("escola",),
+           apelidos=(frozenset({"unidade", "coleta"}),)),
     Tabela("matricula", "F2", "Matrícula", "tabela_matricula",
            frozenset({"matricula"}), frozenset({"aluno"}), ("pessoa_fisica",)),
     Tabela("docente", "F3", "Docente", "tabela_docente",
@@ -38,6 +49,8 @@ TABELAS: tuple[Tabela, ...] = (
 
 POR_CHAVE: dict[str, Tabela] = {t.chave: t for t in TABELAS}
 CHAVES: tuple[str, ...] = tuple(POR_CHAVE)
+# fid das tabelas novas: F7, F8, … na ordem do dicionário.
+PRIMEIRO_FID_NOVO = len(TABELAS) + 1
 
 
 def rotulo(chave: str) -> str:

@@ -24,7 +24,7 @@ def montar_dicionario(tabelas: dict[str, TabelaDicionario]) -> list[dict]:
     return [
         {
             "id": chave,
-            "titulo": rotulo(chave),
+            "titulo": tabela.rotulo or rotulo(chave),
             "fonte": tabela.titulo,
             "variaveis": [
                 {

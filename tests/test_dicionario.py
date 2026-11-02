@@ -1,3 +1,5 @@
+import pytest
+
 from censo_etl.dicionario import ler_dicionario, parse_categoria, tabelas_do_dicionario
 
 
@@ -114,3 +116,102 @@ def test_aba_sem_cabecalho_diz_qual_aba():
 
     with pytest.raises(EntradaInvalida, match='Aba "Notas" do dicionário: linha de cabeçalho'):
         ler_aba("escola", _aba([["texto solto"], [1, 2, 3]], titulo="Notas"))
+
+
+_CAB = ["N", "Nome da Variável", "Descrição", "Tipo", "Tam.(1)", "Categoria", "Coleta por ano"]
+
+
+def _planilha(caminho, abas: dict[str, list]):
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for titulo, linhas in abas.items():
+        ws = wb.create_sheet(titulo)
+        for linha in linhas:
+            ws.append(linha)
+    wb.save(caminho)
+    return caminho
+
+
+def _tabela(titulo: str, *nomes: str) -> list:
+    return [[titulo], _CAB, [None] * 6 + [26],
+            *[[i, n, f"desc {n}", "Num", 1, None, "s"] for i, n in enumerate(nomes, start=1)]]
+
+
+def test_tabelas_descobertas_pelo_dicionario(tmp_path, caplog):
+    """Aba que não casa com o registro vira tabela nova; a que não é tabela fica de fora."""
+    from censo_etl.dicionario import abas_do_dicionario, ler_dicionario, tabelas_do_dicionario
+
+    caminho = _planilha(tmp_path / "dicionario_2026.xlsx", {
+        "Legenda": [["Variável nova"], ["Descontinuidade"]],
+        "Tabela_de_Avaliação": _tabela("Dicionário de Variáveis - Tabela de Avaliação", "NOTA"),
+        "Tabela_de_Escola": _tabela("Dicionário de Variáveis - Tabela de Escola", "CO_ENTIDADE"),
+        "microdados_unidade_coleta": _tabela("", "CO_ENTIDADE", "QT_X"),
+        "Vazia": [_CAB, [None] * 6 + [26]],
+    })
+    tabelas = ler_dicionario(caminho)
+    assert [(c, t.fid, t.rotulo, len(t.variaveis)) for c, t in tabelas.items()] == [
+        ("escola", "F1", "Escola", 1),                    # conhecidas primeiro
+        ("avaliacao", "F7", "Avaliação", 1),              # novas na ordem do dicionário
+        ("unidade_coleta", "F8", "Unidade coleta", 2),    # apelido de Escola, mas Escola já veio
+    ]
+    assert tabelas_do_dicionario(caminho) == list(tabelas)
+    assert 'Aba "Legenda" do dicionário ignorada: sem linha de cabeçalho' in caplog.text
+    assert 'Aba "Vazia" do dicionário ignorada: cabeçalho de dicionário, mas nenhuma variável' in caplog.text
+    assert 'vira a tabela nova "avaliacao"' in caplog.text
+    motivos = {d.aba: d.motivo for d in abas_do_dicionario(caminho)}
+    assert motivos["microdados_unidade_coleta"] == 'a tabela Escola já veio da aba "Tabela_de_Escola"'
+
+
+def test_tabela_larga_de_publicacoes_anteriores_equivale_a_escola(tmp_path):
+    """Escolha do produto: até 2024 a tabela larga equivale a Escola (F1) e o
+    suplemento a Curso Técnico (F6), para a saída ser comparável entre anos."""
+    from censo_etl.dicionario import abas_do_dicionario
+
+    caminho = _planilha(tmp_path / "d.xlsx", {
+        "microdados_unidade_coleta": _tabela("Dicionário de Variáveis - Tabela de Escolas", "A"),
+        "suplemento_cursos_tecnicos": _tabela("Dicionário de Variáveis - Tabela de Cursos Técnicos", "B"),
+    })
+    assert [(d.chave, d.fid, d.motivo) for d in abas_do_dicionario(caminho)] == [
+        ("escola", "F1", "equivale, em publicação anterior, à tabela Escola"),
+        ("curso_tecnico", "F6", "nome casa com a tabela Curso Técnico"),
+    ]
+
+
+def test_tabela_nova_gera_json(tmp_path):
+    import json
+
+    from censo_etl.pipeline import gerar_metadados
+
+    caminho = _planilha(tmp_path / "dicionario_2026.xlsx", {
+        "Tabela_de_Avaliação": _tabela("Dicionário de Variáveis - Tabela de Avaliação", "NOTA", "PESO")})
+    resultado = gerar_metadados(caminho, tmp_path / "saida", ano="2026", gerar_html=False)
+    [arquivo] = resultado.jsons
+    assert arquivo.name == "ceb2026_microdados_tabela_avaliacao_import_metadata_editor.json"
+    datafile = json.loads(arquivo.read_text(encoding="utf-8"))["datafile"]
+    assert (datafile["fid"], datafile["var_count"]) == ("F7", 2)
+    assert any("Avaliação: nenhuma questão disponível" in a for a in resultado.avisos)
+
+
+_PACOTES = {
+    "ceb2025_CSV.zip": [("escola", 370), ("matricula", 267), ("docente", 186), ("turma", 220),
+                        ("gestor", 88), ("curso_tecnico", 49)],
+    "microdados_censo_escolar_2022.zip": [("escola", 385)],
+    "microdados_censo_escolar_2023.zip": [("escola", 458), ("curso_tecnico", 29)],
+    "microdados_censo_escolar_2024.zip": [("escola", 476), ("curso_tecnico", 29)],
+}
+
+
+@pytest.mark.insumos
+@pytest.mark.parametrize("pacote", sorted(_PACOTES))
+def test_pacotes_reais(pacote):
+    from censo_etl.dicionario import abas_do_dicionario, tabelas_em_ordem
+    from censo_etl.insumos import inspecionar_zip, ler_membro_zip
+    from conftest import RAIZ
+
+    caminho = RAIZ / "exemplo_input" / pacote
+    if not caminho.is_file():
+        pytest.skip(f"{pacote} ausente")
+    abas = abas_do_dicionario(ler_membro_zip(caminho, inspecionar_zip(caminho).dicionario))
+    assert [(d.chave, d.n_variaveis) for d in tabelas_em_ordem(abas)] == _PACOTES[pacote]

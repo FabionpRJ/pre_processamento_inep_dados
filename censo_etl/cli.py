@@ -92,9 +92,16 @@ def _popular_sav(args: argparse.Namespace) -> int:
     return 1 if erros else 0
 
 
-def _argumento_tabelas(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--tabelas", nargs="+", choices=CHAVES, metavar="TABELA",
-                        help="Só estas tabelas. Opções: " + ", ".join(CHAVES))
+def _argumento_tabelas(parser: argparse.ArgumentParser, *, so_conhecidas: bool = True) -> None:
+    # As ferramentas de .sav acham o JSON pelo nome da tabela, então só servem às
+    # conhecidas; `gerar` aceita qualquer tabela que o dicionário traga.
+    if so_conhecidas:
+        parser.add_argument("--tabelas", nargs="+", choices=CHAVES, metavar="TABELA",
+                            help="Só estas tabelas. Opções: " + ", ".join(CHAVES))
+    else:
+        parser.add_argument("--tabelas", nargs="+", metavar="TABELA",
+                            help="Só estas tabelas (chaves das abas do dicionário; padrão: todas). "
+                                 "Conhecidas: " + ", ".join(CHAVES))
 
 
 def criar_parser() -> argparse.ArgumentParser:
@@ -111,7 +118,7 @@ def criar_parser() -> argparse.ArgumentParser:
     p.add_argument("--sem-html", action="store_true", help="Não gerar o censo.html")
     p.add_argument("--sem-questionarios-no-html", action="store_true",
                    help="Não incluir os questionários no censo.html")
-    _argumento_tabelas(p)
+    _argumento_tabelas(p, so_conhecidas=False)
     p.set_defaults(executar=_gerar)
 
     p = sub.add_parser("criar-sav-vazio", help=".sav vazios a partir dos JSONs")

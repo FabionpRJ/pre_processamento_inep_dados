@@ -19,7 +19,7 @@ import streamlit as st
 # Permite `streamlit run` a partir de outro diretório.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from censo_etl.dicionario import tabelas_do_dicionario
+from censo_etl.dicionario import abas_do_dicionario, tabelas_em_ordem
 from censo_etl.edicao import detectar_ano_em_cascata, prefixo_edicao
 from censo_etl.erros import EntradaInvalida
 from censo_etl.insumos import (
@@ -40,7 +40,6 @@ from censo_etl.servico import (
     explicar_erro,
     mensagem_sucesso,
 )
-from censo_etl.tabelas import rotulo
 
 MODO_ZIP = "ZIP oficial do INEP"
 MODO_ARQUIVOS = "Arquivos separados"
@@ -176,7 +175,9 @@ def _entradas_arquivos() -> Entradas:
 
 def escolher_tabelas(dicionario_bytes: bytes) -> list[str]:
     """Multiselect alimentado pelas abas do dicionário."""
-    opcoes = tabelas_do_dicionario(dicionario_bytes)
+    tabelas = tabelas_em_ordem(abas_do_dicionario(dicionario_bytes) or [])
+    opcoes = [d.chave for d in tabelas]
+    rotulos = {d.chave: d.rotulo for d in tabelas}
     if not opcoes:
         st.error("Nenhuma aba do arquivo foi reconhecida como tabela do Censo. Confira se o `.xlsx` "
                  "enviado é mesmo o Dicionário de Variáveis do INEP (abas no padrão "
@@ -199,7 +200,7 @@ def escolher_tabelas(dicionario_bytes: bytes) -> list[str]:
         st.rerun()
     return st.multiselect(
         "Tabelas a processar", options=opcoes, key="tabelas", label_visibility="collapsed",
-        format_func=rotulo,
+        format_func=lambda chave: rotulos.get(chave, chave),
         help="Um JSON de importação por tabela marcada. O dicionário é lido por inteiro de "
              "qualquer forma — o recorte afeta só os JSONs gerados.",
     )
