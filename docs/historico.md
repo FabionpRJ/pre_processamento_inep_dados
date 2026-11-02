@@ -701,6 +701,78 @@ parando no primeiro quadro.
 
 A saída ficou idêntica byte a byte (os 8 arquivos do ZIP).
 
+## 8.15 Insumos que mudam a cada edição (2026-11)
+
+**Motivação.** O pacote do INEP muda a cada ano: tabelas, nomes, pastas e o
+próprio dicionário. O ETL presumia as seis tabelas de 2025. Diagnóstico feito
+com os quatro pacotes de `exemplo_input/` (2022, 2023, 2024 e 2025).
+
+**O que estava errado.**
+
+- **Falha silenciosa.** Em 2023 e 2024 a tabela principal
+  (`microdados_unidade_coleta`, 458 e 476 variáveis) não casava com nenhuma das
+  seis e era descartada. Saía só Curso Técnico (29 variáveis). O aviso ia para
+  a janela de log, que some no rerun que mostra o resultado: a tela não exibia
+  nenhum dos 3 a 5 avisos do pipeline.
+- **Questionário tomado por Caderno.** Sem Caderno no pacote (2022-2024), o
+  formulário de Turma passava no teste de texto da 1ª página. A tela não
+  acusava a falta do Caderno, e o `censo.html` ganhava 6 "quadros" vazios.
+- **Registro fixo.** CLI (`choices=CHAVES`), seleção na interface, leitura do
+  dicionário e `metadata_editor` dependiam das seis chaves.
+- **Leitor por posição.** Colunas 0-5 fixas, matriz de anos a partir da 6.
+
+**O que não estava errado** (hipóteses descartadas pela medição): o parser não
+perde categorias nas tabelas de 2025 que não são Escola (só 7 variáveis têm
+categoria, e é real); as tabelas de 2025 não são de indivíduos, são todas por
+escola; a cor da legenda não é confiável, e a matriz de anos já traz a mesma
+informação.
+
+**Decisões de produto** (do dono do projeto): tabelas descobertas pelo
+dicionário, não por lista fixa; tabela larga de 2022-2024 equivalente a Escola
+(F1) e suplemento a Curso Técnico (F6); conferir o dicionário contra o
+cabeçalho dos CSVs quando o pacote os trouxer.
+
+**O que mudou.** Ver [identificacao.md](identificacao.md), seções "Tabelas",
+"Relatório de reconhecimento" e "Chegou o pacote de um ano novo".
+
+- Avisos do pipeline e o log inteiro sobrevivem ao rerun e aparecem na tela do
+  resultado.
+- O teste de texto do Caderno exclui questionários e documentos complementares.
+- Leitor do dicionário por texto do cabeçalho, com verificações de
+  plausibilidade.
+- `dicionario.descobrir_abas`: toda aba com layout de dicionário é uma tabela
+  (conhecida, por apelido, ou nova a partir de F7).
+- `reconhecimento.py`: relatório do pacote na interface e em
+  `python -m censo_etl reconhecer`, com a conferência dos cabeçalhos dos CSVs.
+
+**Resultado nos quatro pacotes.**
+
+| Pacote | Antes | Depois |
+|---|---|---|
+| 2025 | 6 JSONs | 6 JSONs, **idênticos byte a byte**, como `censo.html` e relatório |
+| 2024 | só Curso Técnico | Escola (476 vars) + Curso Técnico (idêntico ao de antes) |
+| 2023 | só Curso Técnico | Escola (458 vars) + Curso Técnico (idêntico ao de antes) |
+| 2022 | Escola | Escola (idêntico); `censo.html` sem os 6 quadros vazios do formulário de Turma |
+
+Conferência dos CSVs: em 2022-2024 todas as variáveis do dicionário ausentes
+dos dados estão marcadas como não coletadas no ano (50 em 2023 e em 2024). Em
+2025 sobram 4 divergências reais da publicação (`NO/CO_REGIAO_ADMINISTRATIVA`
+em Escola, `QT_MAT_MED_ARTI_IFTP_CT/QP` em Matrícula). O relatório leva 0,2 a
+0,3 s e cerca de 45 MB.
+
+**Riscos que restam para 2026.**
+
+- Uma tabela nova sai sem questionário e sem seções do Caderno até ganhar uma
+  entrada em `tabelas.py`.
+- Em 2022-2024, a tabela larga contém as contagens que em 2025 estão em
+  Matrícula, Docente, Turma e Gestor, mas só recebe o questionário de Escola.
+  Os de Aluno, Profissional, Gestor e Turma ficam sem uso (o relatório mostra).
+  Ligar mais de um questionário a uma tabela é uma decisão pendente.
+- Dicionário em `.xls` não é lido (o relatório avisa).
+- Um layout de PDF novo para Caderno ou questionários não foi tratado: não há
+  exemplo para testar.
+- As ferramentas de `.sav` continuam restritas às seis tabelas conhecidas.
+
 ---
 
 ## 9. Verificações anteriores à refatoração

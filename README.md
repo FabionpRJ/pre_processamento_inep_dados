@@ -224,6 +224,7 @@ um `.zip` com os metadados.
 Pela linha de comando:
 
 ```bash
+python -m censo_etl reconhecer pacote.zip   # o que o pacote traz e o que fica de fora
 python -m censo_etl gerar dicionario.xlsx pasta_saida pasta_questionarios caderno.pdf
 python -m censo_etl criar-sav-vazio pasta_json            # .sav vazios (fora do serviço)
 python -m censo_etl popular-sav pasta_csv pasta_json      # .sav com dados; regrava case_count
@@ -242,16 +243,17 @@ pytest -m lento   # paridade com a saída de referência (precisa de exemplo_inp
 app.py                     interface Streamlit
 censo_etl/
   pipeline.py              orquestração: gerar_metadados(...) -> ResultadoExecucao
-  tabelas.py               as seis tabelas do Censo
+  tabelas.py               tratamento próprio das tabelas conhecidas (fid, apelidos, questionário)
   nomes.py, insumos.py     identificação de arquivos e abas; pacote zip
   edicao.py                ano da edição e nomes de saída
-  dicionario.py            leitura do dicionário .xlsx
+  dicionario.py            leitura do dicionário .xlsx e descoberta das tabelas pelas abas
   valores_especiais.py     códigos que não são categoria (88888, 9, …)
   pdf/                     questionários e Caderno de Conceitos
   casamento.py             similaridade entre variáveis e textos dos PDFs
   metadata_editor.py       JSON de importação
   relatorio.py, censo_html.py, cache.py, formato.py
   servico.py               lógica da interface independente do Streamlit
+  reconhecimento.py        relatório do pacote: o que cada arquivo e aba virou
   sav/                     ferramentas standalone de .sav
   cli.py                   python -m censo_etl
 tests/                     pytest
@@ -262,8 +264,9 @@ docs/                      documentação
 
 - [docs/especificacao.md](docs/especificacao.md) — entradas, saídas e a regra
   de cada campo.
-- [docs/identificacao.md](docs/identificacao.md) — como os insumos são
-  reconhecidos e o que mexer quando o INEP mudar a convenção.
+- [docs/identificacao.md](docs/identificacao.md) — como os insumos e as
+  tabelas são reconhecidos, o que mexer quando o INEP mudar a convenção e o
+  que conferir quando chegar o pacote de um ano novo.
 - [docs/decisoes.md](docs/decisoes.md) — decisões de domínio (inclusive as
   pendentes de validação).
 - [docs/operacao.md](docs/operacao.md) — comandos, testes, bytes vs.
