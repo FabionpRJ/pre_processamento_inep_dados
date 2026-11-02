@@ -108,11 +108,20 @@ def mostrar_reconhecimento(rec: Reconhecimento) -> None:
     with st.expander(f"Reconhecimento do pacote: {usados} usado(s), {len(rec.ignorados)} ignorado(s)"
                      + (f" · edição {rec.ano}" if rec.ano else ""),
                      expanded=bool(rec.alertas or novas)):
+        # O motivo é o que importa e o layout é estreito: ele vem logo depois do
+        # arquivo e ganha a maior largura; o tipo fica por último.
         st.dataframe(
-            [{"Tipo": i.tipo, "Arquivo ou aba": i.nome if i.tipo == ABA else Path(i.nome).name,
-              "Virou": i.destino, "Usado": "sim" if i.usado else "não", "Motivo": i.motivo}
+            [{"Usado": "✅" if i.usado else "—",
+              "Arquivo ou aba": i.nome if i.tipo == ABA else Path(i.nome).name,
+              "Virou": i.destino, "Motivo": i.motivo, "Tipo": i.tipo}
              for i in rec.itens],
-            hide_index=True, width="stretch")
+            hide_index=True, width="stretch",
+            column_config={
+                "Usado": st.column_config.TextColumn(width=55),
+                "Arquivo ou aba": st.column_config.TextColumn(width="medium"),
+                "Virou": st.column_config.TextColumn(width="small"),
+                "Motivo": st.column_config.TextColumn(width="large"),
+            })
         for nota in rec.notas:
             st.caption(nota)
 
