@@ -6,4 +6,4 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]
 
 [lint.isort]
-known-first-party = ["censo_etl", "conftest", "comparacao"]
+known-first-party = ["censo_etl", "conftest"]
