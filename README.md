@@ -1,46 +1,223 @@
 # ETL do Censo Escolar
 
 Transforma os insumos oficiais do INEP nos metadados consumidos pelo
-**World Bank Metadata Editor**: os `.json` de importação e um `censo.html`
-navegável.
+**World Bank Metadata Editor**.
+
+> **Sucessor.** O desenvolvimento continua no
+> [ETL_2.0](https://github.com/FabionpRJ/ETL-METADADOS-MICRODADOS-CENSO-EDUCACAO),
+> que estende este ETL a outras pesquisas e torna configurável o que aqui é
+> fixo no código. Com a configuração padrão, a saída do 2.0 para o Censo
+> Escolar é idêntica, byte a byte, à desta versão.
 
 ```
-                 ┌── dicionário .xlsx ──┐  (obrigatório)
-insumos INEP ────┼── Caderno .pdf ──────┤  (opcional)   ──► ETL ──► json/ ceb2025_microdados_tabela_escola_import_metadata_editor.json
-                 └── questionários .pdf ┘  (opcional)                    ceb2025_censo.html
-                                                                         ceb2025_relatorio_casamento.csv
+dicionário .xlsx  (obrigatório) ─┐
+Caderno de Conceitos .pdf (opc.) ├─► ETL ─► json/ceb2025_microdados_tabela_<t>_import_metadata_editor.json
+questionários .pdf (opcionais)  ─┘          ceb2025_censo.html          (glossário navegável)
+                                            ceb2025_relatorio_casamento.csv  (auditoria)
 ```
 
-**O único insumo obrigatório é o dicionário de variáveis.** Os microdados
-(CSVs) não são lidos: o serviço produz metadados, não dados. Enviando o ZIP
-oficial do INEP, os CSVs de dentro dele são ignorados — só o dicionário, o
-Caderno e os questionários são extraídos.
-
-A saída segue a convenção da publicação do INEP
-(`ceb2025_microdados_tabela_gestor_escolar_import_metadata_editor.json`). O ano
-vem do nome dos insumos (dicionário, Caderno, questionários ou o nome do
-pacote); sem nenhum deles, sai `ceb_microdados_tabela_*` e a interface avisa.
-Vale para qualquer insumo — um pacote no formato antigo produz saída nesta
-mesma convenção. Ver [DOCUMENTACAO.md §4.0](DOCUMENTACAO.md).
-
-Como o ETL não lê os dados, o `case_count` de cada tabela sai **0** nos JSONs.
-O campo `datafile.file_name` continua declarando o nome do `.sav`
-correspondente — é por ele que o Metadata Editor amarra o metadado ao arquivo
-de dados publicado.
-
-O ETL é um **produtor de arquivos independente**: não conhece o endereço do
-Metadata Editor. Sua saída é um `.zip` que depois é importado por outro
-processo ou pessoa.
+- **Só o dicionário de variáveis é obrigatório.** Caderno e questionários
+  preenchem `var_concept`, `var_txt` e `var_qstn_qstnlit`; sem eles, esses
+  campos ficam vazios.
+- **Os microdados não são lidos.** Do ZIP oficial só saem o dicionário e os
+  PDFs; por isso `case_count` sai 0.
+- A saída segue a convenção do INEP (`ceb2025_…`), qualquer que seja o formato
+  do insumo. O ano vem do nome do dicionário (ou, na falta, dos demais insumos);
+  sem ano, sai `ceb_…` com aviso.
+- **Revise o relatório de casamento antes de publicar**: boa parte dos
+  metadados semânticos vem de casamento por similaridade.
 
 ## Instalação
 
-Testado com Python 3.13.
+Python 3.13. As versões em `requirements.txt` são fixadas, inclusive algumas
+dependências indiretas. A Starlette fica na 1.7.0 porque a 1.8.0 quebra o
+download no Streamlit 1.58 (ver [docs/historico.md](docs/historico.md), §8.14).
+Só suba a Starlette junto com um Streamlit que trate a mudança.
 
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt          # requirements-dev.txt para testes
 ```
+
+## Instalação no servidor
+
+Roteiro para servidor Linux com systemd. Os caminhos (`/opt/censo-etl`), o
+usuário (`censo`) e a porta (`8501`) são sugestões; ajuste ao padrão da casa.
+
+### Dimensionamento
+
+Medido com o pacote completo do INEP de 2025 (ZIP de 75 MB, as seis tabelas,
+com Caderno, questionários e `censo.html`), que é o caso mais pesado da
+interface, num Intel Core i5-1135G7:
+
+| Medida | Valor |
+|---|---|
+| Tempo de um processamento | ~36 s |
+| CPU | 1 núcleo (o código não paraleliza) |
+| Pico de RAM do processo durante um processamento | ~290 MB |
+| RAM do Streamlit ocioso | ~60 MB |
+| Disco temporário por processamento | ~30 MB extraídos + o upload |
+| Ambiente Python instalado (`venv`) | ~0,5 GB |
+
+O Streamlit atende todos os usuários num único processo. Processamentos
+simultâneos somam memória (~230 MB cada) e disputam praticamente um núcleo,
+porque a leitura dos PDFs é Python puro (GIL). Mais núcleos não aceleram um
+processamento nem paralelizam vários.
+
+| Recurso | Mínimo | Recomendado (2–3 usos simultâneos) |
+|---|---|---|
+| vCPU | 1 | 2 |
+| RAM | 1 GB | 2 GB |
+| Disco | 5 GB | 10 GB |
+| GPU | não usa | não usa |
+
+- O disco cobre o sistema, o `venv`, o código e o `/tmp`. Nada é gravado de
+  forma permanente: cada processamento usa uma pasta temporária, apagada ao
+  final.
+- Não há banco de dados nem serviço externo. Só a instalação (`pip`, `git`)
+  precisa de internet; em operação, o app não faz chamadas para fora.
+- O `censo.html` gerado pede as fontes ao Google Fonts quando é aberto no
+  navegador. Sem acesso à internet, a página funciona igual, com as fontes do
+  sistema.
+
+### 1. Pré-requisitos
+
+- **Arquitetura: x86_64 (Intel/AMD) ou ARM64 (aarch64).** Não é preciso ARM;
+  todas as dependências fixadas em `requirements.txt` têm pacotes binários
+  prontos para as duas arquiteturas, e nada é compilado na instalação. Outras
+  arquiteturas (32 bits, ppc64le, s390x) não foram verificadas.
+- **Linux com glibc 2.28 ou mais nova** (`ldd --version`): RHEL/Rocky/Alma 8+,
+  Debian 10+, Ubuntu 20.04+. Distribuições com musl (Alpine) não têm esses
+  pacotes binários e exigiriam compilação.
+- **Python 3.13** com `venv` (`python3.13 --version`). Se a distribuição não
+  trouxer o 3.13, instale-o pelo gerenciador de pacotes, pelo `uv` ou compilado.
+- `git` e acesso de leitura ao repositório.
+
+### 2. Usuário e código
+
+```bash
+sudo useradd --system --create-home --home-dir /opt/censo-etl --shell /usr/sbin/nologin censo
+sudo -u censo git clone https://github.com/FabionpRJ/pre_processamento_inep_dados.git /opt/censo-etl/app
+cd /opt/censo-etl/app
+sudo -u censo git checkout main        # ou a tag/branch homologada
+```
+
+### 3. Ambiente Python
+
+```bash
+sudo -u censo python3.13 -m venv /opt/censo-etl/venv
+sudo -u censo /opt/censo-etl/venv/bin/pip install --upgrade pip
+sudo -u censo /opt/censo-etl/venv/bin/pip install -r /opt/censo-etl/app/requirements.txt
+```
+
+Atrás de proxy corporativo, exporte `HTTPS_PROXY` antes do `pip` (ou use
+`pip --proxy`).
+
+Teste rápido, ainda sem serviço:
+
+```bash
+sudo -u censo /opt/censo-etl/venv/bin/python -m censo_etl --help
+```
+
+### 4. Configuração do Streamlit
+
+Crie `/opt/censo-etl/app/.streamlit/config.toml`:
+
+```toml
+[server]
+headless = true
+address = "127.0.0.1"     # só o proxy reverso acessa; use "0.0.0.0" se não houver proxy
+port = 8501
+maxUploadSize = 1024      # MB; o padrão (200) não comporta o ZIP completo do INEP
+
+[browser]
+gatherUsageStats = false
+```
+
+### 5. Serviço systemd
+
+Crie `/etc/systemd/system/censo-etl.service`:
+
+```ini
+[Unit]
+Description=Censo Escolar - gerador de metadados (Streamlit)
+After=network.target
+
+[Service]
+User=censo
+Group=censo
+WorkingDirectory=/opt/censo-etl/app
+ExecStart=/opt/censo-etl/venv/bin/streamlit run app.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now censo-etl
+sudo systemctl status censo-etl
+curl -s http://127.0.0.1:8501/_stcore/health    # deve responder "ok"
+```
+
+Logs: `journalctl -u censo-etl -f`.
+
+### 6. Proxy reverso (nginx)
+
+O Streamlit usa WebSocket; o proxy precisa repassar o `Upgrade` e aceitar
+uploads do mesmo tamanho de `maxUploadSize`. Exemplo de `server` do nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name censo-etl.empresa.local;
+    # ssl_certificate / ssl_certificate_key conforme o padrão da casa
+
+    client_max_body_size 1024m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8501;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;    # processamentos com o Caderno levam minutos
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+Para publicar sob um subcaminho (ex.: `https://intranet/censo-etl/`), use
+`location /censo-etl/` e acrescente `baseUrlPath = "censo-etl"` em `[server]`
+no `config.toml`.
+
+**O app não tem autenticação.** Restrinja o acesso pela rede interna, pelo
+proxy (`auth_basic`, SSO) ou pelo firewall.
+
+### 7. Atualização
+
+```bash
+cd /opt/censo-etl/app
+sudo -u censo git pull
+sudo -u censo /opt/censo-etl/venv/bin/pip install -r requirements.txt
+sudo systemctl restart censo-etl
+```
+
+Ao trocar a versão do Python, recrie o `venv` (passo 3).
+
+## Streamlit Community Cloud
+
+- **Dependências:** só `requirements.txt`. Não há `pyproject.toml`; a
+  configuração de pytest e ruff fica em `pytest.ini` e `ruff.toml`.
+- **Python:** escolha **3.13** em *Advanced settings* ao criar o app. O Cloud
+  não lê a versão do repositório, e ela só muda apagando e recriando o app.
+- **Memória:** um processamento completo ocupa ~290 MB, dentro do limite de
+  ~1 GB, mas processamentos simultâneos somam memória (~230 MB cada).
 
 ## Uso
 
@@ -48,142 +225,80 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-A interface pede os insumos, gera os metadados em um diretório temporário e
-devolve um `.zip` para download. Aceita o **ZIP oficial do INEP** (um único
-upload, com detecção automática do conteúdo) ou os **arquivos separados** —
-útil para combinar um dicionário novo com o Caderno e os questionários de um
-ano anterior.
+A interface aceita o ZIP oficial do INEP ou os arquivos separados (útil para
+combinar um dicionário novo com o Caderno e os questionários de um ano
+anterior), mostra antes de processar quais campos serão preenchidos e devolve
+um `.zip` com os metadados.
 
-As tabelas processadas são escolhidas em um multiselect alimentado pelas
-**abas do dicionário**. O Caderno de Conceitos e os questionários enriquecem
-os metadados (`var_concept`, `var_txt`, `var_qstn_qstnlit`); sem eles o
-pipeline roda e esses campos ficam vazios — a interface mostra essa
-consequência **antes** de processar, num painel de cobertura.
-
-### Execução standalone
+Pela linha de comando (`python -m censo_etl <subcomando> --help` lista as
+opções):
 
 ```bash
-python gerar_json_metadata_editor.py dicionario.xlsx pasta_saida pasta_questionarios "Caderno.pdf"
+# o que o pacote traz e o que fica de fora, sem processar
+python -m censo_etl reconhecer pacote.zip
+
+# metadados: o mesmo que a interface
+python -m censo_etl gerar dicionario.xlsx pasta_saida pasta_questionarios caderno.pdf
+python -m censo_etl gerar dicionario.xlsx saida --tabelas escola turma --ano 2025
+
+# .sav, fora do serviço: partem dos JSONs acima
+python -m censo_etl criar-sav-vazio pasta_json [pasta_saida] --tabelas escola turma
+python -m censo_etl popular-sav pasta_csv pasta_json --modo 1 --tabelas escola turma
 ```
 
-### Gerar .sav (fora do serviço)
+`popular-sav` é o único caminho que preenche `case_count`. Os scripts
+`gerar_json_metadata_editor.py`, `criar_sav_vazio.py` e `popular_sav.py` da
+raiz aceitam os mesmos argumentos: são atalhos para os subcomandos acima.
 
-O serviço não produz mais `.sav`. Os dois scripts que os geram continuam no
-repositório e funcionam a partir dos JSONs acima, para quem tiver os
-microdados em mãos:
+## Testes
 
 ```bash
-python criar_sav_vazio.py pasta_json pasta_saida --tabelas escola turma
-python popular_sav.py dados sav --modo 1 --tabelas escola turma
+pip install -r requirements-dev.txt
+ruff check .
+pytest              # ~3 s
 ```
 
-`popular_sav.py` também regrava o `case_count` nos JSONs — o número de linhas
-só é conhecido por quem lê os dados.
+Os testes marcados `insumos` (`pytest -m insumos`) leem os pacotes oficiais em
+`exemplo_input/`, pasta que não é versionada; sem ela, são pulados.
 
 ## Estrutura
 
-| Arquivo | Papel |
-|---|---|
-| `app.py` | interface Streamlit; gera os metadados |
-| `censo_lib.py` | biblioteca compartilhada (identificação de arquivos, extração de PDF, casamento conceito↔variável, gravação de SAV) |
-| `gerar_json_metadata_editor.py` | JSONs de metadados + `censo.html` + relatório de casamento |
-| `gerar_caderno_html.py` | injeta os dados no template do `censo.html` |
-| `templates/censo_template.html` | página autocontida, sem backend |
-| `criar_sav_vazio.py` | **standalone** — `.sav` vazios, só estrutura e metadados |
-| `popular_sav.py` | **standalone** — `.sav` populados; regrava o `case_count` nos JSONs |
-| `testar_identificacao.py` | regressão da identificação de insumos |
-| `testar_valores_especiais.py` | regressão dos códigos especiais do dicionário |
-
-## Resistência a mudanças de forma
-
-O INEP muda a forma dos insumos sem aviso. Para o **mesmo** Censo 2025 já
-circularam `Tabela_Escola_2025.csv` (`;`, iso-8859-1, pasta `Anexos/`) e
-`ceb2025_microdados_tabela_escola.csv` (`,`, UTF-8 com BOM, pasta `dicionario
-de dados/`) — e o Caderno de Conceitos saiu como *"cadastro* de conceitos",
-erro de digitação da fonte.
-
-A identificação é feita em **três camadas**:
-
-1. **Nome** — vira um *conjunto* de tokens significativos; ano, prefixo de
-   edição (`ceb2025_`), `microdados`, `tabela`, `quest` e marcadores de versão
-   (`_V2`, `_retificado`) são descartados **em qualquer posição**.
-2. **Conteúdo** — se o nome não bastar, o PDF é aberto e o texto decide (é
-   assim que o Caderno é achado mesmo com o nome errado na fonte). Para CSVs,
-   o cabeçalho é comparado com as variáveis do dicionário — caminho usado
-   pelos scripts standalone de `.sav`, já que o serviço não lê dados.
-3. **Relatório** — cada resolução registra por qual camada passou e com que
-   pontuação; nome e cabeçalho em desacordo geram aviso, e o cabeçalho vence.
-
-Estrutura de pastas é deduzida dos arquivos encontrados, nunca do nome das
-pastas. Nos scripts standalone de `.sav`, o delimitador (`;` `,` tab `|`) e a
-codificação (`utf-8`/`utf-8-sig`/`cp1252`/`latin-1`) também são detectados, não
-configurados.
-
-```bash
-python testar_identificacao.py   # fixa esse comportamento
 ```
-
-Detalhes e pontos de extensão em [DOCUMENTACAO.md §5](DOCUMENTACAO.md).
-
-## Valores especiais do dicionário
-
-O dicionário lista, junto das categorias, códigos que **não são categorias**:
-em 2025, `88888` ("registro com marcação de valor extremo"), `9` ("Não
-informado") e `99999999999999` ("Sem declaração"). Eles são separados das
-categorias reais e declarados em `var_invalrng` **e** `var_imputation`: todos
-são valores que o produtor grava no lugar da observação. A natureza de cada um
-(tratamento de consistência × ausência de declaração) fica explícita no texto
-gerado e na coluna `valores_especiais` do relatório.
-
-Importa porque `88888` entrando na média de "quantidade de televisões" é a
-diferença entre **3,4 e 4.317,0**.
-
-**Quem decide é o rótulo, não o número** — no mesmo dicionário o código `8` é
-categoria real ("Área onde se localizam povos e comunidades tradicionais") e o
-`9` é "Não informado". A regra conhece redações, não números, então generaliza
-para outros anos e outros dicionários; uma redação que ela não conheça vira
-`[AVISO]` no log, nomeando variável, código e rótulo.
-
-A coluna `valores_especiais` do `relatorio_casamento.csv` mostra o que foi
-reclassificado, variável a variável. Detalhes em
-[DOCUMENTACAO.md §4.1](DOCUMENTACAO.md); o diagnóstico, em §8.12.
-
-```bash
-python testar_valores_especiais.py   # fixa esse comportamento
+app.py                     interface Streamlit
+censo_etl/
+  pipeline.py              orquestração: gerar_metadados(...) -> ResultadoExecucao
+  tabelas.py               tratamento próprio das tabelas conhecidas (fid, apelidos, questionário)
+  nomes.py, insumos.py     identificação de arquivos e abas; pacote zip
+  edicao.py                ano da edição e nomes de saída
+  dicionario.py            leitura do dicionário .xlsx e descoberta das tabelas pelas abas
+  valores_especiais.py     códigos que não são categoria (88888, 9, …)
+  pdf/                     questionários e Caderno de Conceitos
+  casamento.py             similaridade entre variáveis e textos dos PDFs
+  metadata_editor.py       JSON de importação
+  relatorio.py, censo_html.py, cache.py, formato.py
+  servico.py               lógica da interface independente do Streamlit
+  reconhecimento.py        relatório do pacote: o que cada arquivo e aba virou
+  sav/                     ferramentas standalone de .sav
+  cli.py                   python -m censo_etl
+tests/                     pytest
+docs/                      documentação
 ```
-
-> A leitura dos códigos especiais como resultado de **imputação** (regra de
-> consistência do INEP) segue posição registrada em reunião e está **pendente
-> de validação** com as áreas responsáveis. A distinção entre os dois tipos
-> continua registrada no código e no relatório, então voltar atrás é mexer em
-> `censo_lib.descrever_imputacao` — uma função.
-
-## Revisão antes de publicar
-
-Boa parte dos metadados semânticos vem de **casamento por similaridade** entre
-as descrições do dicionário, os conceitos do Caderno e as questões dos
-questionários. O pipeline gera um `relatorio_casamento.csv` (uma linha por
-variável, com a pontuação de cada casamento) justamente para que isso seja
-auditável. **Revise-o antes de importar os metadados em produção.**
 
 ## Documentação
 
-[DOCUMENTACAO.md](DOCUMENTACAO.md) é a referência do programa — escrita a
-partir do código e revalidada a cada alteração. Vale a leitura antes de mexer
-em qualquer coisa; em especial:
+- [docs/especificacao.md](docs/especificacao.md) — entradas, saídas e a regra
+  de cada campo.
+- [docs/identificacao.md](docs/identificacao.md) — como os insumos e as
+  tabelas são reconhecidos, o que mexer quando o INEP mudar a convenção e o
+  que conferir quando chegar o pacote de um ano novo.
+- [docs/decisoes.md](docs/decisoes.md) — decisões de domínio (inclusive as
+  pendentes de validação).
+- [docs/operacao.md](docs/operacao.md) — bytes vs. caracteres no SPSS e
+  pontos de atenção na operação.
+- [docs/historico.md](docs/historico.md) — cada mudança, com diagnóstico e
+  números medidos.
+- [CHANGELOG.md](CHANGELOG.md) — versões.
 
-- **§7 — Bytes vs. caracteres no SPSS.** Toda largura do formato SPSS é medida
-  em bytes; todo `tamanho` do dicionário do INEP, em caracteres. Com acentos os
-  dois divergem, e essa divergência já causou duas falhas de importação.
-- **§5 — Identificação resiliente de insumos**, as três camadas e como
-  estendê-las quando o INEP mudar de convenção outra vez.
-- **§4.1 — Valores especiais**, por que o rótulo decide e não o número.
-- **§8 — Histórico de alterações**, com o diagnóstico de cada correção.
-- **§8.5 — Item em aberto:** `Tabela_Escola.sav` ainda retorna HTTP 500 no
-  Metadata Editor. Há um kit de bisecção descrito lá.
+## Licença
 
-## Dados
-
-Os insumos do INEP, arquivos de diagnóstico e artefatos gerados **não são
-versionados** — ficam em `OUTROS/`, ignorada pelo Git. O app recebe os insumos
-por upload; nada é lido do repositório.
+MIT — ver [LICENSE](LICENSE).
