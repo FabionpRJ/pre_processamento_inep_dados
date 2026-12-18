@@ -1,37 +1,43 @@
 # ---------------------------------------------------------------------------
-# Ambiente e cache do Python
+# Ambiente e caches do Python
 # ---------------------------------------------------------------------------
 venv/
+.venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+.ruff_cache/
 .ipynb_checkpoints/
 
 # ---------------------------------------------------------------------------
-# OUTROS/ — tudo que não é necessário para rodar o app
+# Insumos do INEP — nunca versionar
 # ---------------------------------------------------------------------------
-# Insumos do INEP (microdados, dicionário, Caderno, questionários), arquivos
-# de diagnóstico e artefatos já gerados. São centenas de MB; o app recebe os
-# insumos por upload, não os lê do repositório.
+# Microdados, dicionário, Caderno e questionários têm centenas de MB e mudam a
+# cada edição. A interface os recebe por upload; nada é lido do repositório.
+# exemplo_input/ guarda pacotes oficiais para os testes marcados `insumos`
+# (pulados quando a pasta não existe); OUTROS/, material local de trabalho.
+exemplo_input/
 OUTROS/
-desnecessario/
+*.zip
+*.csv
+*.xlsx
+*.xls
+*.pdf
 
 # ---------------------------------------------------------------------------
 # Artefatos gerados pelo pipeline
 # ---------------------------------------------------------------------------
 # Os artefatos por tabela saem na convenção do INEP
-# (ceb2025_microdados_tabela_escola.sav) e os demais levam o prefixo da
+# (ceb2025_microdados_tabela_de_escola.sav) e os demais levam o prefixo da
 # edição (ceb2025_censo.html) — daí os curingas.
 *.sav
-*.zip
 *censo.html
-*relatorio_casamento.csv
 *_import_metadata_editor.json
 caderno_conceitos_metadados.json
 censo_html_dados.json
 
-# pastas de saída usadas em execução standalone
+# pasta padrão das ferramentas de .sav (python -m censo_etl criar-sav-vazio)
 /sav/
-/saida_censo_escolar/
 
 # ---------------------------------------------------------------------------
 # Configuração local
@@ -40,21 +46,7 @@ censo_html_dados.json
 .env
 
 # ---------------------------------------------------------------------------
-# Insumos de exemplo
+# Notas de trabalho e material local
 # ---------------------------------------------------------------------------
-# Pacotes do INEP guardados como exemplo de formato de entrada. São centenas de
-# MB; o comportamento de identificação está fixado em tests/test_identificacao.py,
-# que roda só com nomes. tests/test_paridade.py usa estes arquivos quando existem.
-exemplo_input/
-
-# ---------------------------------------------------------------------------
-# Notas de trabalho e documentos avulsos
-# ---------------------------------------------------------------------------
-# Mesma regra que tirou RECOMMENDATION*.md do repositório: material de reunião
-# e apresentação envelhece a cada edição e não é necessário para rodar o app.
-# O que vale fica em docs/ e README.md.
-ALTERACOES.md
-*.pdf
-
-# Reprodução de bug guardada localmente (o .sav já cai no curinga acima).
+PROMPT_*.md
 bug_dataverse_segmentos/
