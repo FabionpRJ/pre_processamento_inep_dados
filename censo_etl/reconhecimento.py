@@ -129,10 +129,9 @@ def reconhecer_nomes(
 
     _planilhas(r, legivel, achados.dicionario)
     abas = _abas(r, achados.dicionario, ler, abas)
-    tabelas = {d.chave for d in abas if d.chave}
     if julgar_caderno:
         _caderno(r, legivel, achados)
-    _questionarios(r, legivel, achados.questionarios, tabelas)
+    _questionarios(r, legivel, achados.questionarios, {d.chave: d.rotulo for d in abas if d.chave})
     _conferir_csvs(r, legivel, achados.csvs, abas, primeira_linha)
     usados = {achados.dicionario, achados.caderno, *achados.questionarios}
     for interno, nome in legivel.items():
@@ -222,8 +221,10 @@ def _caderno(r: Reconhecimento, legivel: dict[str, str], achados) -> None:
                          "ficarão vazios.")
 
 
-def _questionarios(r: Reconhecimento, legivel: dict[str, str], pdfs: list[str], tabelas: set[str]) -> None:
-    """O PDF de maior pontuação de cada tabela é o usado (como em localizar_questionario)."""
+def _questionarios(r: Reconhecimento, legivel: dict[str, str], pdfs: list[str], tabelas: dict[str, str]) -> None:
+    """O PDF de maior pontuação de cada tabela é o usado (como em localizar_questionario).
+
+    `tabelas`: chave → nome da tabela no dicionário desta edição."""
     melhor: dict[str, tuple[str, float]] = {}
     pontos_de: dict[str, tuple[str, float]] = {}
     for pdf in pdfs:
@@ -237,7 +238,7 @@ def _questionarios(r: Reconhecimento, legivel: dict[str, str], pdfs: list[str], 
         com_tabela = [c for c in servidas if c in tabelas]
         chave, pontos = pontos_de[pdf]
         if com_tabela:
-            r.itens.append(Item(QUESTIONARIO, legivel[pdf], ", ".join(POR_CHAVE[c].rotulo for c in com_tabela),
+            r.itens.append(Item(QUESTIONARIO, legivel[pdf], ", ".join(tabelas[c] for c in com_tabela),
                                 True, "nome casa com o questionário da tabela", pontos))
         elif servidas:
             rotulos = ", ".join(POR_CHAVE[c].rotulo for c in servidas)

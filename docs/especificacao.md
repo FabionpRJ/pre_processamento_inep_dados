@@ -30,14 +30,19 @@ sua saída é um `.zip` importado depois por outro processo ou pessoa.
 Descritas em [censo_etl/tabelas.py](../censo_etl/tabelas.py). A ordem abaixo é
 a canônica (abas lidas, JSONs, desempate da identificação).
 
-| Chave | Aba do dicionário | Questionário | FID | Rótulo | Base do nome de saída |
+| Chave | Aba do dicionário (2025) | Questionário | FID | Nome (da aba) | Base do nome de saída |
 |---|---|---|---|---|---|
-| `escola` | Tabela_de_Escola | Escola | F1 | Escola | `tabela_escola` |
-| `matricula` | Tabela_de_Matrícula | Aluno | F2 | Matrícula | `tabela_matricula` |
-| `docente` | Tabela_de_Docente | Profissional Escolar | F3 | Docente | `tabela_docente` |
-| `turma` | Tabela_de_Turma | Turma | F4 | Turma | `tabela_turma` |
-| `gestor` | Tabela_de_Gestor | Gestor Escolar | F5 | Gestor Escolar | `tabela_gestor_escolar` |
-| `curso_tecnico` | Tabela_Curso_Técnico | Turma | F6 | Curso Técnico | `tabela_curso_tecnico` |
+| `escola` | Tabela_de_Escola | Escola | F1 | Tabela de Escola | `tabela_de_escola` |
+| `matricula` | Tabela_de_Matrícula | Aluno | F2 | Tabela de Matrícula | `tabela_de_matricula` |
+| `docente` | Tabela_de_Docente | Profissional Escolar | F3 | Tabela de Docente | `tabela_de_docente` |
+| `turma` | Tabela_de_Turma | Turma | F4 | Tabela de Turma | `tabela_de_turma` |
+| `gestor` | Tabela_de_Gestor | Gestor Escolar | F5 | Tabela de Gestor | `tabela_de_gestor` |
+| `curso_tecnico` | Tabela_Curso_Técnico | Turma | F6 | Tabela Curso Técnico | `tabela_curso_tecnico` |
+
+**O nome da tabela é o nome da aba** (`dicionario.nome_de_aba`,
+`edicao.base_saida_de_aba`): em 2022 a aba `Cadastro_Escolas` é Escola (F1) e
+sai como "Cadastro Escolas" / `ceb2022_microdados_cadastro_escolas_*`. Os nomes
+de `tabelas.py` só valem sem dicionário.
 
 `curso_tecnico` compartilha o questionário de Turma, o único não numerado do
 conjunto (§6.2). A identificação de arquivos e abas não depende dos nomes acima
@@ -90,9 +95,9 @@ o `censo.html` e o relatório — os caches ficam de fora.
 ## 4. Ano da edição e nomes de saída
 
 ```
-ceb2025_microdados_tabela_gestor_escolar_import_metadata_editor.json
-└┬┘└─┬┘ └────┬───┘ └────────┬──────────┘
- │   │       │              └─ base de saída da tabela
+ceb2025_microdados_tabela_de_gestor_import_metadata_editor.json
+└┬┘└─┬┘ └────┬───┘ └───────┬───────┘
+ │   │       │             └─ nome da aba do dicionário, sem acento, em minúsculas
  │   │       └─ fixo
  │   └─ ano da edição (vazio se não determinado)
  └─ "ceb" (Censo da Educação Básica)

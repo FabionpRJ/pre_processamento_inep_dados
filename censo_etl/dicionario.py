@@ -21,13 +21,13 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from censo_etl.edicao import base_saida_de_aba
 from censo_etl.erros import EntradaInvalida
 from censo_etl.nomes import (
     ASSINATURA_TABELA,
     chave_de_nome,
     identificar_tabela,
     melhor_assinatura,
-    palavras_uteis,
 )
 from censo_etl.tabelas import CHAVES, POR_CHAVE, PRIMEIRO_FID_NOVO
 from censo_etl.texto import espacos_normalizados, normalizar
@@ -89,7 +89,8 @@ class TabelaDicionario:
     # Postos por `ler_dicionario`; None numa TabelaDicionario montada à mão,
     # que então usa o registro de tabelas.py.
     fid: str | None = None
-    rotulo: str | None = None
+    rotulo: str | None = None        # nome da tabela: o nome da aba (`nome_de_aba`)
+    base_saida: str | None = None    # o mesmo, para os arquivos (`edicao.base_saida_de_aba`)
 
 
 def parse_categoria(texto) -> tuple[dict[int, str], list[str]]:
@@ -272,18 +273,12 @@ class AbaDescoberta:
     ano_matriz: str | None = None   # último ano da matriz "Coleta por ano"
     # nome → célula do último ano da matriz ("s", "n" ou None), para conferir com os dados
     variaveis: dict[str, str | None] = field(default_factory=dict)
+    base_saida: str | None = None   # nome da aba para os arquivos de saída
 
 
-def _rotulo_de_aba(aba: str, titulo: str) -> str:
-    """"Dicionário de Variáveis - Tabela de Avaliação" → "Avaliação"; sem título, o nome da aba."""
-    if titulo != TITULO_PADRAO and " - " in titulo:
-        resto = titulo.split(" - ", 1)[1].strip()
-        resto = re.sub(r"^tabela\s+(de\s+|da\s+|do\s+)?", "", resto, flags=re.IGNORECASE)
-        if resto:
-            return resto[0].upper() + resto[1:]
-    # Sem título: o nome da aba sem o ruído ("microdados_unidade_coleta" → "Unidade coleta").
-    texto = " ".join(palavras_uteis(aba)) or " ".join(aba.replace("_", " ").split())
-    return texto[:1].upper() + texto[1:]
+def nome_de_aba(aba: str) -> str:
+    """O nome da tabela é o nome da aba: "Cadastro_Escolas" → "Cadastro Escolas"."""
+    return espacos_normalizados(aba.replace("_", " "))
 
 
 def descobrir_abas(wb) -> list[AbaDescoberta]:
@@ -336,7 +331,8 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
             pelo_nome = melhor_assinatura(aba.strip(), ASSINATURA_TABELA)[0] == chave
             motivo = ("nome casa com a tabela " if pelo_nome
                       else "equivale, em publicação anterior, à tabela ") + t.rotulo
-            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, t.rotulo, motivo, n, ano_matriz, variaveis))
+            descobertas.append(AbaDescoberta(aba, chave, True, t.fid, nome_de_aba(aba), motivo, n,
+                                             ano_matriz, variaveis, base_saida_de_aba(aba)))
             usadas[chave] = aba
             continue
 
@@ -349,7 +345,7 @@ def descobrir_abas(wb) -> list[AbaDescoberta]:
         usadas[nova] = aba
         descobertas.append(AbaDescoberta(
             aba, nova, False, f"F{PRIMEIRO_FID_NOVO + n_novas}",
-            _rotulo_de_aba(aba, _titulo(linhas[:cab.linha])), motivo, n, ano_matriz, variaveis))
+            nome_de_aba(aba), motivo, n, ano_matriz, variaveis, base_saida_de_aba(aba)))
         n_novas += 1
     return descobertas
 
@@ -370,7 +366,7 @@ def ler_dicionario(caminho: Path) -> dict[str, TabelaDicionario]:
     tabelas: dict[str, TabelaDicionario] = {}
     for d in tabelas_em_ordem(_registrar(descobrir_abas(wb))):
         tabela = ler_aba(d.chave, wb[d.aba])
-        tabela.fid, tabela.rotulo = d.fid, d.rotulo
+        tabela.fid, tabela.rotulo, tabela.base_saida = d.fid, d.rotulo, d.base_saida
         tabelas[d.chave] = tabela
     return tabelas
 

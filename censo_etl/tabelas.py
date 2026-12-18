@@ -2,8 +2,13 @@
 
 Não é a lista do que existe: as tabelas de uma edição são as abas do seu
 dicionário (`dicionario.descobrir_abas`). Este registro só dá, às tabelas que
-já conhecemos, o `fid`, o nome de saída, o questionário e as seções do
-Caderno. Uma aba que não casa com nenhuma vira tabela nova, sem eles.
+já conhecemos, o `fid`, o questionário e as seções do Caderno. Uma aba que
+não casa com nenhuma vira tabela nova, sem eles.
+
+O NOME da tabela (exibição e arquivos de saída) é o nome da aba, não o daqui:
+"Cadastro_Escolas" em 2022 sai "Cadastro Escolas" / `cadastro_escolas`.
+`rotulo` e `base_saida` só valem para uma TabelaDicionario montada à mão e
+para as mensagens que citam a tabela sem ter o dicionário.
 
 A ordem de `TABELAS` é a ordem canônica: define a ordem das abas lidas, dos
 JSONs gerados e o desempate da identificação por nome. Tabelas novas vêm
@@ -18,8 +23,8 @@ from dataclasses import dataclass
 class Tabela:
     chave: str
     fid: str                                # file_id no Metadata Editor
-    rotulo: str                             # nome de exibição
-    base_saida: str                         # ceb<ano>_microdados_<base_saida>
+    rotulo: str                             # nome de exibição (sem dicionário)
+    base_saida: str                         # ceb<ano>_microdados_<base_saida> (sem dicionário)
     assinatura: frozenset[str]              # tokens que identificam CSV/aba
     assinatura_questionario: frozenset[str] # tokens que identificam o PDF
     secoes_caderno: tuple[str, ...]         # seções do Caderno de Conceitos

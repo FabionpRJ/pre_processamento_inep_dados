@@ -185,7 +185,7 @@ def montar_datafile(tabela: TabelaDicionario, ano: str | None) -> dict:
     return {
         "file_id":    fid,
         "fid":        fid,
-        "file_name":  nome_saida_sav(tabela.chave, ano),
+        "file_name":  nome_saida_sav(tabela.chave, ano, tabela.base_saida),
         "labl":       tabela.titulo,
         "var_count":  len(tabela.variaveis),
         "case_count": 0,
@@ -209,7 +209,7 @@ def gravar_json(
         ],
     }
     pasta_saida.mkdir(parents=True, exist_ok=True)
-    caminho = pasta_saida / nome_saida_json(tabela.chave, ano)
+    caminho = pasta_saida / nome_saida_json(tabela.chave, ano, tabela.base_saida)
     with open(caminho, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=2)
     return caminho

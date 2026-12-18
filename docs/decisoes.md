@@ -99,3 +99,18 @@ conteúdo.
 
 O Censo é enumeração completa: `sum_stats_options` nunca marca `wgt`,
 `mean_wgt` nem `stdev_wgt`.
+
+## D11. O nome da tabela é o nome da aba do dicionário
+
+**Contexto.** O registro (`tabelas.py`) dava nome fixo às seis tabelas, e a
+aba `Cadastro_Escolas` de 2022 saía como "Escola" / `tabela_escola`, um nome
+que a publicação não tem.
+
+**Decisão.** Exibição e arquivos de saída usam o nome da aba ("Cadastro
+Escolas", `cadastro_escolas`). O registro continua decidindo a identidade da
+tabela (`fid`, questionário, Caderno), para a saída ser comparável entre anos.
+
+**Custo aceito.** Os nomes de saída variam entre edições e não coincidem com
+os CSVs do INEP (`Tabela_de_Escola` → `tabela_de_escola`, o CSV é
+`tabela_escola`); o Metadata Editor amarra JSON e `.sav` por `file_name`,
+que segue o mesmo nome.

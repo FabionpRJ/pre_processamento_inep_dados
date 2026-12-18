@@ -122,9 +122,9 @@ continua pelo nome original.
 
 | A aba | vira |
 |---|---|
-| tem cabeçalho de dicionário, variáveis e nome que casa com o registro | a tabela conhecida, com `fid`, nome de saída, questionário e seções do Caderno |
+| tem cabeçalho de dicionário, variáveis e nome que casa com o registro | a tabela conhecida, com `fid`, questionário e seções do Caderno; o nome é o da aba |
 | idem, mas casa por **apelido** de publicação anterior | a tabela conhecida equivalente (`microdados_unidade_coleta` → Escola, F1) |
-| tem cabeçalho e variáveis, mas não casa (ou a tabela já veio de outra aba) | **tabela nova**: chave do nome da aba (`Tabela_de_Avaliação` → `avaliacao`), rótulo do título, `fid` a partir de F7, sem questionário nem Caderno, com aviso |
+| tem cabeçalho e variáveis, mas não casa (ou a tabela já veio de outra aba) | **tabela nova**: chave do nome da aba (`Tabela_de_Avaliação` → `avaliacao`), nome da aba, `fid` a partir de F7, sem questionário nem Caderno, com aviso |
 | não tem cabeçalho de dicionário, ou não tem variáveis | fica de fora, com aviso |
 
 `tabelas.py` deixou de ser a lista do que existe: descreve só o tratamento

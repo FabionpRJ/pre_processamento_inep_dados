@@ -3,9 +3,10 @@
 A saída segue a convenção da publicação do INEP, qualquer que seja o formato
 do insumo:
 
-    ceb2025_microdados_tabela_gestor_escolar_import_metadata_editor.json
-    └┬┘└─┬┘ └────┬───┘ └────────┬──────────┘
-     │   │       │              └─ Tabela.base_saida
+    ceb2025_microdados_tabela_de_gestor_import_metadata_editor.json
+    └┬┘└─┬┘ └────┬───┘ └───────┬───────┘
+     │   │       │             └─ nome da aba do dicionário ("Tabela_de_Gestor");
+     │   │       │                numa tabela montada à mão, Tabela.base_saida
      │   │       └─ fixo
      │   └─ ano da edição (vazio se não determinado — nunca inventado)
      └─ PREFIXO_EDICAO
@@ -18,6 +19,7 @@ from pathlib import Path
 
 from censo_etl.leitura_csv import primeiras_linhas
 from censo_etl.tabelas import POR_CHAVE
+from censo_etl.texto import sem_acento
 
 PREFIXO_EDICAO = "ceb"
 ANO_VALIDO = range(1990, 2101)
@@ -28,18 +30,29 @@ def prefixo_edicao(ano: str | int | None) -> str:
     return f"{PREFIXO_EDICAO}{ano}_" if ano else f"{PREFIXO_EDICAO}_"
 
 
-def nome_saida(tabela: str, ano: str | int | None) -> str:
-    """Nome-base do artefato de uma tabela, ex. `ceb2025_microdados_tabela_gestor_escolar`."""
-    base = POR_CHAVE[tabela].base_saida if tabela in POR_CHAVE else f"tabela_{tabela}"
+def base_saida_de_aba(aba: str) -> str | None:
+    """Nome da aba em forma de arquivo: "Tabela_de_Matrícula" → "tabela_de_matricula",
+    "Cadastro Escolas" → "cadastro_escolas". Sem o "microdados_" inicial, que o
+    nome de saída já tem."""
+    base = re.sub(r"[^a-z0-9]+", "_", sem_acento(aba).lower()).strip("_")
+    return re.sub(r"^microdados_", "", base) or None
+
+
+def nome_saida(tabela: str, ano: str | int | None, base: str | None = None) -> str:
+    """Nome-base do artefato de uma tabela, ex. `ceb2025_microdados_tabela_de_gestor`.
+
+    `base` é o nome da aba (`base_saida_de_aba`); sem ela, o do registro."""
+    if not base:
+        base = POR_CHAVE[tabela].base_saida if tabela in POR_CHAVE else f"tabela_{tabela}"
     return f"{prefixo_edicao(ano)}microdados_{base}"
 
 
-def nome_saida_json(tabela: str, ano: str | int | None) -> str:
-    return f"{nome_saida(tabela, ano)}_import_metadata_editor.json"
+def nome_saida_json(tabela: str, ano: str | int | None, base: str | None = None) -> str:
+    return f"{nome_saida(tabela, ano, base)}_import_metadata_editor.json"
 
 
-def nome_saida_sav(tabela: str, ano: str | int | None) -> str:
-    return f"{nome_saida(tabela, ano)}.sav"
+def nome_saida_sav(tabela: str, ano: str | int | None, base: str | None = None) -> str:
+    return f"{nome_saida(tabela, ano, base)}.sav"
 
 
 def nome_censo_html(ano: str | int | None) -> str:

@@ -54,7 +54,7 @@ def test_zip_mostra_reconhecimento_e_tabela_nova(dicionario_minimo):
     _widget(at.file_uploader, ".zip").set_value(("pacote.zip", pacote.getvalue(), "application/zip")).run()
     avisos = [w.value for w in at.warning]
     assert any(a.startswith("Caderno de Conceitos ausente") for a in avisos)
-    assert any("**Avaliação (F7)** (aba `Tabela_de_Avaliação`)" in a for a in avisos)
+    assert any("**Tabela de Avaliação (F7)** (aba `Tabela_de_Avaliação`)" in a for a in avisos)
     assert _widget(at.expander, "Reconhecimento do pacote").label.startswith(
         "Reconhecimento do pacote: 4 usado(s), 1 ignorado(s) · edição 2025")
     assert [m.value for m in at.multiselect] == [["escola", "avaliacao"]]
@@ -91,7 +91,7 @@ def test_so_dicionario(dicionario_minimo):
     assert "Lendo dicionário" in _widget(at.expander, "Log do processamento").code[0].value
     nomes = zipfile.ZipFile(io.BytesIO(at.session_state["resultado"].zip_bytes)).namelist()
     assert sorted(nomes) == ["ceb2025_censo.html", "ceb2025_relatorio_casamento.csv",
-                             "json/ceb2025_microdados_tabela_escola_import_metadata_editor.json"]
+                             "json/ceb2025_microdados_tabela_de_escola_import_metadata_editor.json"]
     assert _widget(at.button, "Processar").disabled
 
     _widget(at.checkbox, "Gerar censo.html").uncheck().run()   # mudou opção → resultado descartado

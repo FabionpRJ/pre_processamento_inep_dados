@@ -208,3 +208,16 @@ def test_caderno_pelo_texto_nao_aceita_questionario_nem_leia_me(tmp_path, monkey
     # Um PDF que o nome não classifica continua podendo ser reconhecido pelo texto.
     (tmp_path / "leia-me" / "documento_orientador.pdf").write_bytes(b"")
     assert insumos.localizar_insumos(tmp_path).caderno.name == "documento_orientador.pdf"
+
+
+@pytest.mark.parametrize("aba, base", [
+    ("Cadastro_Escolas", "cadastro_escolas"),
+    ("Tabela_de_Matrícula", "tabela_de_matricula"),
+    ("Tabela_Curso_Técnico ", "tabela_curso_tecnico"),
+    ("microdados_unidade_coleta", "unidade_coleta"),
+])
+def test_base_saida_vem_do_nome_da_aba(aba, base):
+    from censo_etl.edicao import base_saida_de_aba
+
+    assert base_saida_de_aba(aba) == base
+    assert nome_saida("escola", 2022, base_saida_de_aba(aba)) == f"ceb2022_microdados_{base}"

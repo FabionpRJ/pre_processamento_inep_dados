@@ -152,9 +152,9 @@ def test_tabelas_descobertas_pelo_dicionario(tmp_path, caplog):
     })
     tabelas = ler_dicionario(caminho)
     assert [(c, t.fid, t.rotulo, len(t.variaveis)) for c, t in tabelas.items()] == [
-        ("escola", "F1", "Escola", 1),                    # conhecidas primeiro
-        ("avaliacao", "F7", "Avaliação", 1),              # novas na ordem do dicionário
-        ("unidade_coleta", "F8", "Unidade coleta", 2),    # apelido de Escola, mas Escola já veio
+        ("escola", "F1", "Tabela de Escola", 1),          # conhecidas primeiro; nome = aba
+        ("avaliacao", "F7", "Tabela de Avaliação", 1),             # novas na ordem do dicionário
+        ("unidade_coleta", "F8", "microdados unidade coleta", 2),    # apelido de Escola, mas Escola já veio
     ]
     assert tabelas_do_dicionario(caminho) == list(tabelas)
     assert 'Aba "Legenda" do dicionário ignorada: sem linha de cabeçalho' in caplog.text
@@ -188,10 +188,10 @@ def test_tabela_nova_gera_json(tmp_path):
         "Tabela_de_Avaliação": _tabela("Dicionário de Variáveis - Tabela de Avaliação", "NOTA", "PESO")})
     resultado = gerar_metadados(caminho, tmp_path / "saida", ano="2026", gerar_html=False)
     [arquivo] = resultado.jsons
-    assert arquivo.name == "ceb2026_microdados_tabela_avaliacao_import_metadata_editor.json"
+    assert arquivo.name == "ceb2026_microdados_tabela_de_avaliacao_import_metadata_editor.json"
     datafile = json.loads(arquivo.read_text(encoding="utf-8"))["datafile"]
     assert (datafile["fid"], datafile["var_count"]) == ("F7", 2)
-    assert any("Avaliação: nenhuma questão disponível" in a for a in resultado.avisos)
+    assert any("Tabela de Avaliação: nenhuma questão disponível" in a for a in resultado.avisos)
 
 
 _PACOTES = {
@@ -215,3 +215,12 @@ def test_pacotes_reais(pacote):
         pytest.skip(f"{pacote} ausente")
     abas = abas_do_dicionario(ler_membro_zip(caminho, inspecionar_zip(caminho).dicionario))
     assert [(d.chave, d.n_variaveis) for d in tabelas_em_ordem(abas)] == _PACOTES[pacote]
+
+
+def test_nome_da_tabela_e_o_nome_da_aba(tmp_path):
+    """Dicionário de 2022: a aba "Cadastro_Escolas" é Escola (F1), mas se chama "Cadastro Escolas"."""
+    caminho = _planilha(tmp_path / "dicionario_2022.xlsx", {
+        "Cadastro_Escolas": _tabela("Dicionário de Variáveis - Tabela de Escolas", "CO_ENTIDADE")})
+    [tabela] = ler_dicionario(caminho).values()
+    assert (tabela.chave, tabela.fid, tabela.rotulo, tabela.base_saida) == (
+        "escola", "F1", "Cadastro Escolas", "cadastro_escolas")
