@@ -1,39 +1,7 @@
 # Operação
 
-Como rodar, testar e o que vigiar.
-
-## Comandos
-
-```bash
-# interface (uso normal) — só metadados
-streamlit run app.py
-
-# o mesmo pela linha de comando
-python -m censo_etl gerar dicionario.xlsx pasta_saida pasta_questionarios caderno.pdf
-python -m censo_etl gerar dicionario.xlsx saida --tabelas escola turma --ano 2025
-
-# .sav, fora do serviço — partem dos JSONs acima
-python -m censo_etl criar-sav-vazio pasta_json [pasta_saida] --tabelas escola turma
-python -m censo_etl popular-sav pasta_csv pasta_json --modo 1 --tabelas escola turma
-```
-
-Os scripts `gerar_json_metadata_editor.py`, `criar_sav_vazio.py` e
-`popular_sav.py` da raiz continuam funcionando, com os mesmos argumentos: são
-atalhos para os subcomandos acima.
-
-## Testes
-
-```bash
-pip install -r requirements-dev.txt
-pytest                      # unitários e interface, ~1 s
-pytest -m lento             # paridade com a saída de referência, ~3 min
-ruff check .
-```
-
-`pytest -m lento` precisa dos insumos em `exemplo_input/` e da saída de
-referência em `OUTROS/referencia/saida/`, ambos fora do Git; sem eles, é
-pulado. Para comparar duas pastas de saída à mão:
-`python tests/comparacao.py <referência> <nova>`.
+O que vigiar ao operar e manter o ETL. Instalação, comandos e testes estão
+no [README](../README.md).
 
 ## Bytes vs. caracteres no SPSS (crítico)
 
@@ -83,11 +51,11 @@ como `str`.
   para no próximo ponto de verificação, não instantaneamente. Não foi testado
   sob carga real.
 - **Em aberto — HTTP 500 na importação do `.sav` da escola** (só afeta quem
-  gera `.sav` pelas ferramentas standalone). Diagnóstico e kit de bisecção em
-  [historico.md](historico.md) §8.5.
+  gera `.sav` pelas ferramentas standalone). Diagnóstico e roteiro de bisecção
+  em [historico.md](historico.md) §8.5.
 - **`model.json` do Metadata Editor não está no repositório.** Sem ele, a
   conformidade de `var_universe`, `var_concept`, `var_catgry` e `var_sumstat` é
   leitura do padrão DDI, não verificação.
 - **Não versionar** `.zip`, `.sav`, insumos do INEP nem saídas — ver
-  `.gitignore`. Os insumos de exemplo ficam em `exemplo_input/` e o material de
-  trabalho em `OUTROS/`, ambos ignorados.
+  `.gitignore`. Pacotes oficiais para os testes marcados `insumos` ficam em
+  `exemplo_input/`, também ignorada.

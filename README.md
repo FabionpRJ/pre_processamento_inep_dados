@@ -3,6 +3,12 @@
 Transforma os insumos oficiais do INEP nos metadados consumidos pelo
 **World Bank Metadata Editor**.
 
+> **Sucessor.** O desenvolvimento continua no
+> [ETL_2.0](https://github.com/FabionpRJ/ETL-METADADOS-MICRODADOS-CENSO-EDUCACAO),
+> que estende este ETL a outras pesquisas e torna configurável o que aqui é
+> fixo no código. Com a configuração padrão, a saída do 2.0 para o Censo
+> Escolar é idêntica, byte a byte, à desta versão.
+
 ```
 dicionário .xlsx  (obrigatório) ─┐
 Caderno de Conceitos .pdf (opc.) ├─► ETL ─► json/ceb2025_microdados_tabela_<t>_import_metadata_editor.json
@@ -71,6 +77,9 @@ processamento nem paralelizam vários.
   final.
 - Não há banco de dados nem serviço externo. Só a instalação (`pip`, `git`)
   precisa de internet; em operação, o app não faz chamadas para fora.
+- O `censo.html` gerado pede as fontes ao Google Fonts quando é aberto no
+  navegador. Sem acesso à internet, a página funciona igual, com as fontes do
+  sistema.
 
 ### 1. Pré-requisitos
 
@@ -221,21 +230,36 @@ combinar um dicionário novo com o Caderno e os questionários de um ano
 anterior), mostra antes de processar quais campos serão preenchidos e devolve
 um `.zip` com os metadados.
 
-Pela linha de comando:
+Pela linha de comando (`python -m censo_etl <subcomando> --help` lista as
+opções):
 
 ```bash
-python -m censo_etl reconhecer pacote.zip   # o que o pacote traz e o que fica de fora
+# o que o pacote traz e o que fica de fora, sem processar
+python -m censo_etl reconhecer pacote.zip
+
+# metadados: o mesmo que a interface
 python -m censo_etl gerar dicionario.xlsx pasta_saida pasta_questionarios caderno.pdf
-python -m censo_etl criar-sav-vazio pasta_json            # .sav vazios (fora do serviço)
-python -m censo_etl popular-sav pasta_csv pasta_json      # .sav com dados; regrava case_count
+python -m censo_etl gerar dicionario.xlsx saida --tabelas escola turma --ano 2025
+
+# .sav, fora do serviço: partem dos JSONs acima
+python -m censo_etl criar-sav-vazio pasta_json [pasta_saida] --tabelas escola turma
+python -m censo_etl popular-sav pasta_csv pasta_json --modo 1 --tabelas escola turma
 ```
+
+`popular-sav` é o único caminho que preenche `case_count`. Os scripts
+`gerar_json_metadata_editor.py`, `criar_sav_vazio.py` e `popular_sav.py` da
+raiz aceitam os mesmos argumentos: são atalhos para os subcomandos acima.
 
 ## Testes
 
 ```bash
-pytest            # ~1 s
-pytest -m lento   # paridade com a saída de referência (precisa de exemplo_input/)
+pip install -r requirements-dev.txt
+ruff check .
+pytest              # ~3 s
 ```
+
+Os testes marcados `insumos` (`pytest -m insumos`) leem os pacotes oficiais em
+`exemplo_input/`, pasta que não é versionada; sem ela, são pulados.
 
 ## Estrutura
 
@@ -269,7 +293,12 @@ docs/                      documentação
   que conferir quando chegar o pacote de um ano novo.
 - [docs/decisoes.md](docs/decisoes.md) — decisões de domínio (inclusive as
   pendentes de validação).
-- [docs/operacao.md](docs/operacao.md) — comandos, testes, bytes vs.
-  caracteres no SPSS e pontos de atenção.
+- [docs/operacao.md](docs/operacao.md) — bytes vs. caracteres no SPSS e
+  pontos de atenção na operação.
 - [docs/historico.md](docs/historico.md) — cada mudança, com diagnóstico e
   números medidos.
+- [CHANGELOG.md](CHANGELOG.md) — versões.
+
+## Licença
+
+MIT — ver [LICENSE](LICENSE).

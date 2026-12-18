@@ -11,9 +11,6 @@ este documento explica **como se chegou a ela**.
 > módulos de `censo_etl/` — a correspondência está na tabela de §8.13.
 > Referências como "§4.0" ou "§7" apontam para a antiga `DOCUMENTACAO.md`;
 > o conteúdo delas está em especificacao.md, identificacao.md e operacao.md.
->
-> As notas de análise que originaram §8.6–§8.12 (`RECOMMENDATION.md` e
-> `RECOMMENDATION2.md`) ficam em `OUTROS/`, fora do versionamento.
 
 ## 8.1 Modo de entrada por arquivos separados
 
@@ -210,10 +207,11 @@ O limite estaria entre 42,7 M e 78,6 M células (ou entre 55 MB e 158 MB).
 colunas que o modo 1 preenche com vazio) daria 144,8 MB — economia de apenas
 8%, porque colunas vazias comprimem bem. Não foi adotado.
 
-**Kit de bisecção.** `OUTROS/diagnostico_escola/` (fora do versionamento) traz
-a mesma tabela em quatro
-tamanhos, com **estrutura idêntica** (mesmas 367 variáveis, mesmos rótulos —
-verificado); só muda a contagem de linhas:
+**Kit de bisecção.** A mesma tabela em quatro tamanhos, com **estrutura
+idêntica** (mesmas 367 variáveis, mesmos rótulos — verificado); só muda a
+contagem de linhas. Os arquivos não acompanham o repositório (são `.sav` de
+até 158 MB); refazê-los é cortar as linhas do `.sav` completo da escola,
+mantendo variáveis e rótulos:
 
 | arquivo | linhas | MB |
 |---|---:|---:|
@@ -648,7 +646,9 @@ diferença** nos JSONs (objeto e bytes), relatórios (bytes), `censo.html`
 (bytes) e caches; todos os avisos presentes. `.sav` de gestor e curso técnico
 (vazio, modo 1, modo 2): metadados, dados e `case_count` idênticos. Interface:
 8 cenários de `AppTest` com as mesmas mensagens, botões, opções e conteúdo do
-pacote baixado. O teste de paridade está em `tests/test_paridade.py`.
+pacote baixado. O teste de paridade (`tests/test_paridade.py`) saiu na
+versão 1.0.0, porque a referência capturada não acompanha o repositório; desde
+então a paridade é conferida pelo ETL_2.0, que guarda a própria referência.
 
 ## 8.14 Download quebrado no Community Cloud e memória dos PDFs (2026-10)
 
@@ -842,8 +842,8 @@ Acrescentadas em §8.12 (códigos especiais):
 | Pipeline completo | `AppTest`, escola | JSON + `censo.html`; 48 `var_invalrng`, 48 `var_imputation` |
 | Natureza preservada no relatório | coluna `valores_especiais` | 26 `=imputacao`, 22 `=nao_resposta`, 322 vazias |
 
-A execução do JavaScript usou um venv isolado no scratchpad (quickjs), sem
-tocar no `venv/` do projeto. Os testes de interface usaram
+A execução do JavaScript usou o quickjs num ambiente Python separado do
+projeto. Os testes de interface usaram
 `streamlit.testing.v1.AppTest` com os uploaders simulados a partir de
 `exemplo_input/`.
 
